@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>기프티콘 알리미 v4.0 — 웹 체험판 & APK 다운로드</title>
+<meta name="description" content="직접 만든 안드로이드 기프티콘 알리미 v4.0 웹 체험판과 APK 다운로드 페이지입니다. 웹에서 바로 조작해 보고, 블로그 비밀 댓글로 안내받은 비밀번호를 입력하면 APK를 받을 수 있습니다.">
+<meta name="theme-color" content="#181a26">
+
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:site_name" content="AI_KOKOK">
+<meta property="og:title" content="기프티콘 알리미 v4.0 — 웹 체험판 & APK 다운로드">
+<meta property="og:description" content="OS 만료 알림 · OCR 스캔 · 홈 위젯 4종! 웹에서 바로 조작해 보고, 비밀번호로 안드로이드 APK를 다운로드하세요.">
+<meta property="og:url" content="https://kljehj-oss.github.io/giftcon-alarm/">
+<meta property="og:image" content="https://kljehj-oss.github.io/giftcon-alarm/cover.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://kljehj-oss.github.io/giftcon-alarm/cover.png">
+
+<link rel="icon" href="icon.png" type="image/png">
+<style>
+  :root {
+    --bg: #121420;
+    --surface: #1d2030;
+    --surface-2: #25283c;
+    --line: rgba(255, 255, 255, 0.10);
+    --coral: #ff6f69;
+    --coral-dark: #e24c4e;
+    --gold: #f5c25b;
+    --text: #f8fafc;
+    --muted: #cbd5e1;
+    --dim: #94a3b8;
+    --ok: #4ade80;
+    --err: #fb7185;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 50% 0%, #3a202c 0%, var(--bg) 56%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    line-height: 1.55;
+    padding: 28px 18px 44px;
+    display: flex;
+    justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 480px; }
+  .hero {
+    text-align: center;
+    padding: 18px 16px 24px;
+  }
+  .app-icon {
+    width: 96px;
+    height: 96px;
+    border-radius: 24px;
+    box-shadow: 0 18px 40px rgba(255, 111, 105, 0.30);
+    margin-bottom: 16px;
+  }
+  .badge {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--gold);
+    background: rgba(245, 194, 91, 0.14);
+    border: 1px solid rgba(245, 194, 91, 0.40);
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    letter-spacing: -0.02em;
+    font-weight: 800;
+  }
+  .subtitle {
+    margin: 8px 0 0;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 20px;
+    margin-top: 14px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+  }
+  .card-title {
+    margin: 0 0 6px;
+    font-size: 17px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-desc {
+    margin: 0 0 14px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .btn {
+    width: 100%;
+    border: 0;
+    border-radius: 14px;
+    padding: 14px 16px;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-decoration: none;
+    transition: transform .08s ease, opacity .15s ease;
+  }
+  .btn:active { transform: scale(0.99); }
+  .btn-demo {
+    background: linear-gradient(135deg, var(--coral), var(--coral-dark));
+    color: #fff;
+    box-shadow: 0 10px 24px rgba(226, 76, 78, 0.35);
+  }
+  .btn-dl {
+    background: linear-gradient(135deg, #f7cf73, #d99f2c);
+    color: #1f1708;
+    margin-top: 10px;
+  }
+  .btn-dl:disabled { opacity: 0.6; cursor: wait; }
+  .pw-input {
+    width: 100%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 12px;
+    padding: 13px 14px;
+    font-size: 15px;
+    outline: none;
+  }
+  .pw-input:focus { border-color: var(--gold); }
+  .status {
+    margin-top: 10px;
+    font-size: 13px;
+    min-height: 20px;
+  }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); }
+  .meta-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .meta-list li strong { color: var(--text); }
+  .note {
+    margin-top: 12px;
+    font-size: 12.5px;
+    color: var(--dim);
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 12px;
+    padding: 11px 12px;
+  }
+  footer {
+    text-align: center;
+    margin-top: 24px;
+    font-size: 12px;
+    color: var(--dim);
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <img src="icon.png" alt="기프티콘 알리미 아이콘" class="app-icon">
+      <div class="badge">AI_KOKOK · v4.0</div>
+      <h1>기프티콘 알리미</h1>
+      <p class="subtitle">OS 만료 알림 · OCR 스캔 · 홈 화면 위젯 4종</p>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">🌐 웹에서 바로 조작해 보기</h2>
+      <p class="card-desc">설치 없이 브라우저에서 샘플 기프티콘을 등록·수정·사용완료 처리하고 다크모드와 달력까지 미리 체험해 보세요.</p>
+      <a class="btn btn-demo" href="demo.html">웹 체험판 바로 열기 →</a>
+      <div class="note">※ OS 로컬 알림·갤러리/문자 자동 스캔·홈 화면 위젯은 안드로이드 APK 버전에서만 동작합니다.</div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">🔒 안드로이드 APK 다운로드</h2>
+      <p class="card-desc">블로그 글에 <strong>비밀 댓글</strong>로 요청해 안내받은 비밀번호를 입력하시면 기프티콘 알리미 v4.0 APK를 바로 내려받을 수 있습니다.</p>
+      <form id="dl-form" autocomplete="off">
+        <input id="pw" class="pw-input" type="password" placeholder="비밀번호를 입력하세요" required>
+        <button id="dl-btn" class="btn btn-dl" type="submit">잠금 해제 & APK 다운로드 (2.9MB)</button>
+      </form>
+      <div id="status" class="status" role="status"></div>
+      <div class="note">
+        <strong>설치 안내</strong><br>
+        · Android 전용 디버그 APK입니다.<br>
+        · 설치 시 '출처를 알 수 없는 앱 허용'을 켜 주세요.<br>
+        · Google Play 프로텍트 경고가 뜨면 <b>무시하고 설치하기</b>를 눌러 진행할 수 있습니다.<br>
+        · 모든 사진·문자 데이터는 휴대폰 안에서만 처리되며 외부 서버로 전송되지 않습니다.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">✨ v4.0 주요 기능</h2>
+      <ul class="meta-list">
+        <li>· <strong>5단계 OS 알림</strong> 만료 14·7·3·1일 전·당일 오전 9시 (재부팅 유지)</li>
+        <li>· <strong>자동 스캔</strong> 갤러리 최근 30일 OCR · 문자함 60일 · 새 SMS 감지</li>
+        <li>· <strong>홈 화면 위젯 4종</strong> 2×1 · 2×2 · 4×1 · 4×2 (자정 자동 갱신)</li>
+        <li>· <strong>백업 & 편의</strong> JSON 백업 · .ics 내보내기 · 다크모드 · 자체 달력</li>
+      </ul>
+    </div>
+
+    <footer>© 2026 AI_KOKOK. All rights reserved.</footer>
+  </div>
+
+<script>
+(function() {
+  const form = document.getElementById('dl-form');
+  const pwInput = document.getElementById('pw');
+  const btn = document.getElementById('dl-btn');
+  const statusEl = document.getElementById('status');
+  const ITERS = 120000;
+
+  function setStatus(msg, cls) {
+    statusEl.textContent = msg;
+    statusEl.className = 'status ' + (cls || '');
+  }
+
+  form.addEventListener('submit', async function(e) {
+    e.preventDefault();
+    const pw = pwInput.value.trim();
+    if (!pw) {
+      setStatus('비밀번호를 입력해 주세요.', 'err');
+      return;
+    }
+    btn.disabled = true;
+    setStatus('파일을 불러와 확인하는 중입니다...');
+    try {
+      const res = await fetch('app-v4.0.enc', { cache: 'no-store' });
+      if (!res.ok) throw new Error('fetch_failed');
+      const buf = new Uint8Array(await res.arrayBuffer());
+      const salt = buf.slice(0, 16);
+      const iv = buf.slice(16, 28);
+      const ct = buf.slice(28);
+
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
+      const aesKey = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: salt, iterations: ITERS, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+      );
+
+      let plain;
+      try {
+        plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, aesKey, ct);
+      } catch (decErr) {
+        setStatus('비밀번호가 일치하지 않습니다. 블로그 비밀 댓글로 다시 확인해 주세요.', 'err');
+        btn.disabled = false;
+        return;
+      }
+
+      const blob = new Blob([plain], { type: 'application/vnd.android.package-archive' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'gifticon-alarm-v4.apk';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setStatus('✅ 확인 완료! gifticon-alarm-v4.apk 다운로드를 시작했어요.', 'ok');
+    } catch (err) {
+      setStatus('파일을 내려받는 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.', 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

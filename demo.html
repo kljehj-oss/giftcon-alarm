@@ -1,0 +1,3156 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f8fafc" id="meta-theme-color" />
+  <title>기프티콘 알리미 — 유효기간 판독 & 자체 캘린더</title>
+  <!-- 테마 조기 적용: 첫 페인트 전에 저장된 라이트/다크 테마를 복원해 깜빡임을 막는다 -->
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('gifticon_theme_v1');
+        var theme = (saved === 'dark' || saved === 'light') ? saved
+          : ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light');
+        if (theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        document.documentElement.style.backgroundColor = theme === 'dark' ? '#0f141a' : '#eef2f6';
+      } catch (e) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <style>
+    :root {
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', Roboto, sans-serif;
+    }
+    html, body {
+      font-family: var(--font-sans);
+      background-color: #eef2f6;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      width: 100%;
+      max-width: 100vw;
+      margin: 0;
+      padding: 0;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    .app-shell {
+      width: 100%;
+      max-width: 448px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      background-color: #f8fafc;
+      position: relative;
+      overflow-x: hidden;
+    }
+    .calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+    .calendar-cell {
+      min-height: 60px;
+      min-width: 0;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .safe-bottom {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-slide-up {
+      animation: slideUp 0.2s ease-out forwards;
+    }
+
+    /* =========================================================
+       다크 모드 테마 — html[data-theme="dark"]
+       Tailwind 유틸리티 클래스를 다크 팔레트로 재매핑한다.
+       (JS가 동적으로 만드는 카드·모달·캘린더 셀에도 자동 적용)
+       ========================================================= */
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      background-color: #0f141a;
+    }
+    html[data-theme="dark"] body {
+      background-color: #0f141a;
+      color: #f1f5f9;
+    }
+    html[data-theme="dark"] .app-shell {
+      background-color: #0f141a;
+    }
+
+    /* 네이티브 폼 컨트롤 (날짜 선택기·체크박스·입력창) */
+    html[data-theme="dark"] input:not([type="checkbox"]):not([type="file"]),
+    html[data-theme="dark"] textarea,
+    html[data-theme="dark"] select {
+      background-color: #131a23;
+      color: #f1f5f9;
+    }
+    html[data-theme="dark"] input::placeholder,
+    html[data-theme="dark"] textarea::placeholder {
+      color: #6b7c93;
+    }
+    html[data-theme="dark"] input[type="checkbox"] {
+      accent-color: #818cf8;
+    }
+
+    /* 표면(배경) */
+    html[data-theme="dark"] .bg-white { background-color: #181f28; }
+    html[data-theme="dark"] .bg-white\/95 { background-color: rgba(24, 31, 40, 0.95); }
+    html[data-theme="dark"] .bg-white\/60 { background-color: rgba(148, 163, 184, 0.08); }
+    html[data-theme="dark"] .bg-slate-50 { background-color: #1b2430; }
+    html[data-theme="dark"] .bg-slate-50\/50 { background-color: rgba(148, 163, 184, 0.07); }
+    html[data-theme="dark"] .bg-slate-50\/60 { background-color: rgba(8, 12, 18, 0.55); }
+    html[data-theme="dark"] .bg-slate-50\/70 { background-color: rgba(27, 36, 48, 0.7); }
+    html[data-theme="dark"] .bg-slate-50\/80 { background-color: rgba(27, 36, 48, 0.8); }
+    html[data-theme="dark"] .bg-slate-100 { background-color: #253141; }
+    html[data-theme="dark"] .bg-slate-200 { background-color: #334155; }
+    html[data-theme="dark"] .bg-slate-800 { background-color: #2c3a4d; }
+    html[data-theme="dark"] .bg-slate-900 { background-color: #2f3d51; }
+    html[data-theme="dark"] .bg-slate-900\/50 { background-color: rgba(2, 6, 12, 0.68); }
+    /* 활성 필터 칩은 인디고 강조 */
+    html[data-theme="dark"] .filter-chip.bg-slate-900 { background-color: #4f46e5; }
+
+    /* 색상 틴트 표면 */
+    html[data-theme="dark"] .bg-indigo-50 { background-color: rgba(99, 102, 241, 0.16); }
+    html[data-theme="dark"] .bg-indigo-50\/60 { background-color: rgba(99, 102, 241, 0.22); }
+    html[data-theme="dark"] .bg-indigo-50\/80 { background-color: rgba(99, 102, 241, 0.26); }
+    html[data-theme="dark"] .bg-indigo-100 { background-color: rgba(99, 102, 241, 0.26); }
+    html[data-theme="dark"] .bg-indigo-200\/70 { background-color: rgba(99, 102, 241, 0.32); }
+    html[data-theme="dark"] .bg-emerald-50 { background-color: rgba(16, 185, 129, 0.14); }
+    html[data-theme="dark"] .bg-emerald-50\/20 { background-color: rgba(16, 185, 129, 0.08); }
+    html[data-theme="dark"] .bg-emerald-50\/40 { background-color: rgba(16, 185, 129, 0.12); }
+    html[data-theme="dark"] .bg-emerald-100 { background-color: rgba(16, 185, 129, 0.22); }
+    html[data-theme="dark"] .bg-rose-50\/70 { background-color: rgba(244, 63, 94, 0.14); }
+    html[data-theme="dark"] .bg-rose-100 { background-color: rgba(244, 63, 94, 0.24); }
+    html[data-theme="dark"] .bg-amber-100 { background-color: rgba(245, 158, 11, 0.24); }
+    /* 흰 글씨가 올라가는 강조 배경은 대비를 위해 한 톤 깊게 */
+    html[data-theme="dark"] .bg-rose-500 { background-color: #e11d48; }
+    html[data-theme="dark"] .bg-emerald-600 { background-color: #047857; }
+    html[data-theme="dark"] .hover\:bg-emerald-700:hover { background-color: #059669; }
+
+    /* 호버 배경 */
+    html[data-theme="dark"] .hover\:bg-slate-50:hover { background-color: rgba(148, 163, 184, 0.09); }
+    html[data-theme="dark"] .hover\:bg-slate-100:hover { background-color: #253141; }
+    html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: #334155; }
+    html[data-theme="dark"] .hover\:bg-slate-800:hover { background-color: #3d4c61; }
+    html[data-theme="dark"] .hover\:bg-indigo-100:hover { background-color: rgba(99, 102, 241, 0.30); }
+    html[data-theme="dark"] .hover\:bg-emerald-100:hover { background-color: rgba(16, 185, 129, 0.30); }
+    html[data-theme="dark"] .hover\:bg-rose-50:hover { background-color: rgba(244, 63, 94, 0.20); }
+
+    /* 테두리 / 구분선 */
+    html[data-theme="dark"] .border-slate-100 { border-color: #232d3b; }
+    html[data-theme="dark"] .border-slate-200 { border-color: #334155; }
+    html[data-theme="dark"] .border-slate-200\/70 { border-color: rgba(51, 65, 85, 0.8); }
+    html[data-theme="dark"] .border-slate-200\/80 { border-color: rgba(51, 65, 85, 0.9); }
+    html[data-theme="dark"] .border-slate-300 { border-color: #3f4d61; }
+    html[data-theme="dark"] .border-indigo-100 { border-color: rgba(99, 102, 241, 0.30); }
+    html[data-theme="dark"] .border-indigo-200 { border-color: rgba(99, 102, 241, 0.45); }
+    html[data-theme="dark"] .border-indigo-500 { border-color: #818cf8; }
+    html[data-theme="dark"] .border-emerald-100 { border-color: rgba(16, 185, 129, 0.30); }
+    html[data-theme="dark"] .border-emerald-200 { border-color: rgba(16, 185, 129, 0.42); }
+    html[data-theme="dark"] .border-emerald-200\/80 { border-color: rgba(16, 185, 129, 0.36); }
+    html[data-theme="dark"] .border-rose-200 { border-color: rgba(244, 63, 94, 0.42); }
+    html[data-theme="dark"] .border-rose-200\/80 { border-color: rgba(244, 63, 94, 0.36); }
+    html[data-theme="dark"] .border-amber-200 { border-color: rgba(245, 158, 11, 0.45); }
+    html[data-theme="dark"] .hover\:border-indigo-400:hover { border-color: #818cf8; }
+    html[data-theme="dark"] .focus\:border-indigo-500:focus { border-color: #818cf8; }
+    html[data-theme="dark"] .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color: #232d3b; }
+    html[data-theme="dark"] .ring-indigo-500 { --tw-ring-color: #818cf8; }
+
+    /* 텍스트 */
+    html[data-theme="dark"] .text-slate-900 { color: #f1f5f9; }
+    html[data-theme="dark"] .text-slate-800 { color: #e2e8f0; }
+    html[data-theme="dark"] .text-slate-700 { color: #cbd5e1; }
+    html[data-theme="dark"] .text-slate-600 { color: #b3c0d0; }
+    html[data-theme="dark"] .text-slate-500 { color: #93a3b8; }
+    html[data-theme="dark"] .text-slate-400 { color: #8b9cb0; }
+    html[data-theme="dark"] .text-slate-300 { color: #55657b; }
+    html[data-theme="dark"] .text-indigo-500 { color: #818cf8; }
+    html[data-theme="dark"] .text-indigo-600 { color: #818cf8; }
+    html[data-theme="dark"] .text-indigo-700 { color: #a5b4fc; }
+    html[data-theme="dark"] .text-indigo-800 { color: #c7d2fe; }
+    html[data-theme="dark"] .text-rose-500 { color: #fb7185; }
+    html[data-theme="dark"] .text-rose-600 { color: #fb7185; }
+    html[data-theme="dark"] .text-rose-700 { color: #fda4af; }
+    html[data-theme="dark"] .text-rose-800 { color: #fecdd3; }
+    html[data-theme="dark"] .text-emerald-600 { color: #34d399; }
+    html[data-theme="dark"] .text-emerald-700 { color: #6ee7b7; }
+    html[data-theme="dark"] .text-amber-600 { color: #fbbf24; }
+    html[data-theme="dark"] .text-amber-800 { color: #fcd34d; }
+    html[data-theme="dark"] .text-blue-500 { color: #60a5fa; }
+    html[data-theme="dark"] .hover\:text-slate-600:hover { color: #cbd5e1; }
+    html[data-theme="dark"] .hover\:text-indigo-600:hover { color: #a5b4fc; }
+    html[data-theme="dark"] .hover\:text-indigo-700:hover { color: #c7d2fe; }
+
+    /* 오늘 만료 알림 배너 그라데이션 */
+    html[data-theme="dark"] #urgentBanner {
+      background-image: linear-gradient(to right, rgba(244, 63, 94, 0.20), rgba(245, 158, 11, 0.16), rgba(249, 115, 22, 0.14));
+      border-color: rgba(244, 63, 94, 0.40);
+    }
+  </style>
+
+<script id="web-demo-seed">
+(function() {
+  try {
+    var KEY = 'gifticon_manager_coupons_v1';
+    var existing = localStorage.getItem(KEY);
+    if (!existing || existing === '[]') {
+      function addDays(n) {
+        var d = new Date();
+        d.setDate(d.getDate() + n);
+        var y = d.getFullYear();
+        var m = String(d.getMonth() + 1).padStart(2, '0');
+        var day = String(d.getDate()).padStart(2, '0');
+        return y + '-' + m + '-' + day;
+      }
+      var samples = [
+        {
+          id: 'demo-1',
+          brand: '스타벅스',
+          title: '아이스 카페 아메리카노 T',
+          category: '카페',
+          expiryDate: addDays(0),
+          status: 'available',
+          barcode: '9001-2345-6789',
+          memo: '[체험용 샘플] 오늘 만료되는 기프티콘 예시입니다.',
+          createdAt: new Date().toISOString()
+        },
+        {
+          id: 'demo-2',
+          brand: '배스킨라빈스',
+          title: '파인트 아이스크림',
+          category: '디저트',
+          expiryDate: addDays(3),
+          status: 'available',
+          barcode: '9002-3456-7890',
+          memo: '[체험용 샘플] D-3 임박 배지 확인용 예시입니다.',
+          createdAt: new Date().toISOString()
+        },
+        {
+          id: 'demo-3',
+          brand: 'BBQ',
+          title: '황금올리브치킨 + 콜라 1.25L',
+          category: '치킨/피자',
+          expiryDate: addDays(7),
+          status: 'available',
+          barcode: '9003-4567-8901',
+          memo: '[체험용 샘플] 자유롭게 사용완료·수정·삭제를 눌러 보세요.',
+          createdAt: new Date().toISOString()
+        },
+        {
+          id: 'demo-4',
+          brand: 'CU',
+          title: '모바일 상품권 5,000원권',
+          category: '편의점',
+          expiryDate: addDays(14),
+          status: 'available',
+          barcode: '9004-5678-9012',
+          memo: '[체험용 샘플] 다크모드와 달력 탭도 눌러 보세요.',
+          createdAt: new Date().toISOString()
+        }
+      ];
+      localStorage.setItem(KEY, JSON.stringify(samples));
+    }
+  } catch (e) {}
+})();
+</script>
+
+<style id="web-demo-style">
+  #web-demo-bar {
+    position: sticky;
+    top: 0;
+    z-index: 99999;
+    background: #181a26;
+    color: #f8fafc;
+    font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Noto Sans KR", sans-serif;
+    font-size: 12px;
+    line-height: 1.4;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 2px solid #ff6f69;
+  }
+  #web-demo-bar a {
+    color: #f5c25b;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    background: rgba(245, 194, 91, 0.14);
+    border: 1px solid rgba(245, 194, 91, 0.45);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+  #web-demo-bar span { color: #e2e8f0; }
+</style>
+</head>
+<body>
+<div id="web-demo-bar">
+  <span>🌐 <b>웹 체험판</b> · 샘플 데이터로 자유롭게 조작해 보세요 (OS 알림·문자 스캔·위젯은 안드로이드 APK 전용)</span>
+  <a href="./index.html">← APK 받기</a>
+</div>
+
+  <div class="app-shell flex flex-col shadow-sm">
+    <!-- Mobile Top Header (Clean: Logo + Add Button only) -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
+      <div class="px-4 h-14 flex items-center justify-between gap-2">
+        <button id="btnLogoHome" type="button" class="flex items-center gap-2 text-left min-w-0 focus:outline-none">
+          <div class="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+            <i data-lucide="gift" class="w-4 h-4"></i>
+          </div>
+          <span class="font-bold text-slate-900 text-base tracking-tight whitespace-nowrap truncate">기프티콘 알리미</span>
+        </button>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btnToggleTheme" type="button" aria-label="다크 모드로 전환" title="다크 모드" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-[0.97] text-slate-700 flex items-center justify-center transition-all shrink-0">
+            <i id="themeIcon" data-lucide="moon" class="w-4 h-4"></i>
+          </button>
+          <button id="btnToggleFullscreen" type="button" aria-label="전체화면 전환" title="전체화면" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-[0.97] text-slate-700 flex items-center justify-center transition-all shrink-0">
+            <i id="fullscreenIcon" data-lucide="maximize-2" class="w-4 h-4"></i>
+          </button>
+          <button id="btnOpenAdd" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.97] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1 shrink-0 whitespace-nowrap">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>쿠폰 등록</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content (padded for Bottom Tab Bar)
+         flex + gap 사용: hidden 자식(긴급 배너·스캔 카드 등)이 있어도 맨 위 간격이 다른 카드 간격과 똑같이 14px로 유지된다 -->
+    <main class="flex-1 w-full px-3.5 pt-3.5 pb-24 flex flex-col gap-3.5 min-w-0">
+      <!-- Urgent Today Alert Banner -->
+      <section id="urgentBanner" class="hidden rounded-2xl bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 border border-rose-200/80 p-3 shadow-xs">
+        <div class="flex items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-xl bg-rose-500 text-white flex items-center justify-center shrink-0">
+              <i data-lucide="bell-ring" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <p class="text-[11px] font-bold text-rose-600 leading-tight">오늘 예정된 만료 알림</p>
+              <p id="urgentBannerText" class="text-xs font-semibold text-slate-900 mt-0.5 truncate"></p>
+            </div>
+          </div>
+          <button id="btnGoAlertsFromBanner" type="button" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold whitespace-nowrap transition-colors">
+            확인
+          </button>
+        </div>
+      </section>
+
+      <!-- Compact 4-Column Mobile Summary Strip -->
+      <section class="grid grid-cols-4 gap-1.5">
+        <div class="bg-white rounded-xl border border-slate-200/80 px-2 py-2.5 text-center shadow-2xs min-w-0">
+          <p class="text-[11px] font-medium text-slate-500 whitespace-nowrap truncate">사용 가능</p>
+          <p id="statAvailable" class="text-lg font-extrabold text-slate-900 mt-0.5 leading-tight">0</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200/80 px-2 py-2.5 text-center shadow-2xs min-w-0">
+          <p class="text-[11px] font-medium text-slate-500 whitespace-nowrap truncate">14일 임박</p>
+          <p id="statSoon" class="text-lg font-extrabold text-amber-600 mt-0.5 leading-tight">0</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200/80 px-2 py-2.5 text-center shadow-2xs min-w-0">
+          <p class="text-[11px] font-medium text-slate-500 whitespace-nowrap truncate">오늘 알림</p>
+          <p id="statAlerts" class="text-lg font-extrabold text-rose-600 mt-0.5 leading-tight">0</p>
+        </div>
+        <div class="bg-white rounded-xl border border-slate-200/80 px-2 py-2.5 text-center shadow-2xs min-w-0">
+          <p class="text-[11px] font-medium text-slate-500 whitespace-nowrap truncate">사용 완료</p>
+          <p id="statUsed" class="text-lg font-extrabold text-emerald-600 mt-0.5 leading-tight">0</p>
+        </div>
+      </section>
+
+      <!-- Native Scan Progress (갤러리/문자 스캔 중에만 표시) -->
+      <section id="scanProgressCard" class="hidden rounded-2xl bg-indigo-600 text-white p-3 shadow-xs space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <p id="scanProgressText" class="text-xs font-bold truncate">스캔 준비 중...</p>
+          <button id="btnCancelScan" type="button" class="shrink-0 px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-[11px] font-bold whitespace-nowrap">중지</button>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-white/25 overflow-hidden">
+          <div id="scanProgressBar" class="h-full bg-white rounded-full transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </section>
+
+      <!-- Native Auto Scan Tools (갤러리 / SMS) -->
+      <section id="nativeToolsCard" class="bg-white rounded-2xl border border-slate-200/80 p-3 shadow-2xs space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-600 shrink-0"></i>
+            <p class="text-xs font-bold text-slate-900 whitespace-nowrap truncate">자동으로 기프티콘 찾기</p>
+          </div>
+          <span id="nativeBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 whitespace-nowrap">앱 전용</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnGalleryScan" type="button" class="py-2.5 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 active:scale-[0.98] text-indigo-700 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all">
+            <span>🖼️</span><span>갤러리 스캔</span>
+          </button>
+          <button id="btnSmsScan" type="button" class="py-2.5 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 active:scale-[0.98] text-emerald-700 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-all">
+            <span>💬</span><span>문자(SMS) 스캔</span>
+          </button>
+        </div>
+        <p id="nativeToolsHint" class="text-[10px] text-slate-500 leading-relaxed">안드로이드 앱에서 갤러리·문자 스캔과 백그라운드 OS 알림을 사용할 수 있습니다.</p>
+        <div class="flex justify-end">
+          <button id="btnResetScanHistory" type="button" class="hidden text-[10px] font-semibold text-slate-400 hover:text-slate-600 underline underline-offset-2">스캔 기록 초기화</button>
+        </div>
+      </section>
+
+      <!-- VIEW 1: COUPON LIST -->
+      <section id="viewList" class="space-y-3 min-w-0">
+        <!-- Filter Chips (Single-Row Fit, No Horizontal Scroll) -->
+        <div class="flex items-center gap-1 w-full">
+          <button type="button" data-filter="available" class="filter-chip flex-auto px-1.5 py-1.5 rounded-full text-[11px] font-bold text-center transition-all whitespace-nowrap">사용 가능</button>
+          <button type="button" data-filter="soon" class="filter-chip flex-auto px-1.5 py-1.5 rounded-full text-[11px] font-bold text-center transition-all whitespace-nowrap">임박</button>
+          <button type="button" data-filter="used" class="filter-chip flex-auto px-1.5 py-1.5 rounded-full text-[11px] font-bold text-center transition-all whitespace-nowrap">사용 완료</button>
+          <button type="button" data-filter="expired" class="filter-chip flex-auto px-1.5 py-1.5 rounded-full text-[11px] font-bold text-center transition-all whitespace-nowrap">기간 만료</button>
+          <button type="button" data-filter="all" class="filter-chip flex-auto px-1.5 py-1.5 rounded-full text-[11px] font-bold text-center transition-all whitespace-nowrap">전체</button>
+        </div>
+
+        <!-- Search & Sort Row -->
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="relative flex-1 min-w-0">
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="searchInput" type="text" placeholder="브랜드, 상품명 검색..." class="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+          </div>
+          <select id="sortSelect" aria-label="정렬 기준" class="shrink-0 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+            <option value="expiryAsc">마감 임박순</option>
+            <option value="createdDesc">최근 등록순</option>
+          </select>
+        </div>
+
+        <!-- Single-Column Mobile Coupon Cards -->
+        <div id="couponGrid" class="grid grid-cols-1 gap-3"></div>
+
+        <!-- Empty State -->
+        <div id="listEmptyState" class="hidden bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+          <div class="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-2.5">
+            <i data-lucide="ticket" class="w-5 h-5"></i>
+          </div>
+          <p class="text-sm font-bold text-slate-700">표시할 기프티콘이 없습니다</p>
+          <p class="text-xs text-slate-500 mt-1">기프티콘 이미지를 올리거나 당첨 문자를 붙여넣어 등록해 보세요.</p>
+          <button id="btnEmptyAdd" type="button" class="mt-4 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors">
+            + 첫 쿠폰 등록하기
+          </button>
+        </div>
+      </section>
+
+      <!-- VIEW 2: BUILT-IN CALENDAR -->
+      <section id="viewCalendar" class="hidden space-y-3 min-w-0">
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <!-- Calendar Toolbar -->
+          <div class="px-3 py-2.5 border-b border-slate-100 flex items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1 min-w-0">
+              <button id="btnCalPrev" type="button" aria-label="이전 달" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">
+                <i data-lucide="chevron-left" class="w-4 h-4"></i>
+              </button>
+              <h2 id="calMonthTitle" class="text-sm font-bold text-slate-900 whitespace-nowrap px-1"></h2>
+              <button id="btnCalNext" type="button" aria-label="다음 달" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">
+                <i data-lucide="chevron-right" class="w-4 h-4"></i>
+              </button>
+              <button id="btnCalToday" type="button" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700 whitespace-nowrap shrink-0">
+                오늘
+              </button>
+            </div>
+            <button id="btnExportAllIcs" type="button" class="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold transition-colors flex items-center gap-1 whitespace-nowrap shrink-0">
+              <i data-lucide="calendar-arrow-down" class="w-3.5 h-3.5"></i>
+              <span>.ics 내보내기</span>
+            </button>
+          </div>
+
+          <!-- Compact Legend -->
+          <div class="px-3 py-1.5 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-600">
+            <span class="inline-flex items-center gap-1 whitespace-nowrap"><span class="w-2 h-2 rounded-full bg-rose-500"></span>D-0~3</span>
+            <span class="inline-flex items-center gap-1 whitespace-nowrap"><span class="w-2 h-2 rounded-full bg-amber-500"></span>D-4~14</span>
+            <span class="inline-flex items-center gap-1 whitespace-nowrap"><span class="w-2 h-2 rounded-full bg-indigo-500"></span>D-15+</span>
+            <span class="inline-flex items-center gap-1 whitespace-nowrap"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>완료</span>
+          </div>
+
+          <!-- Day Headers -->
+          <div class="calendar-grid border-b border-slate-100 bg-white text-center text-[11px] font-bold py-1.5">
+            <div class="text-rose-500">일</div>
+            <div class="text-slate-600">월</div>
+            <div class="text-slate-600">화</div>
+            <div class="text-slate-600">수</div>
+            <div class="text-slate-600">목</div>
+            <div class="text-slate-600">금</div>
+            <div class="text-blue-500">토</div>
+          </div>
+
+          <!-- Calendar Days Grid -->
+          <div id="calendarDays" class="calendar-grid divide-x divide-y divide-slate-100"></div>
+        </div>
+
+        <!-- Selected Date Detail Panel -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs">
+          <div class="flex items-center justify-between gap-2 mb-2.5">
+            <div class="min-w-0">
+              <h3 id="selectedDateHeading" class="text-sm font-bold text-slate-900 truncate"></h3>
+              <p id="selectedDateSub" class="text-[11px] text-slate-500 mt-0.5"></p>
+            </div>
+            <button id="btnAddOnSelectedDate" type="button" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-bold whitespace-nowrap transition-colors">
+              + 이 날 등록
+            </button>
+          </div>
+          <div id="selectedDateList" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: ALERTS & REMINDER SCHEDULE -->
+      <section id="viewAlerts" class="hidden space-y-3 min-w-0">
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-2.5">
+          <div>
+            <h2 class="text-sm font-bold text-slate-900">5단계 만료 알림 센터</h2>
+            <p class="text-[11px] text-slate-500 mt-0.5 leading-relaxed">만료 14·7·3·1일 전 및 당일 알림을 자동 관리합니다. 사용 완료 처리 시 모든 알림이 즉시 해제됩니다.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btnBrowserNotify" type="button" class="flex-1 py-2 px-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <i data-lucide="bell-plus" class="w-3.5 h-3.5"></i>
+              <span id="btnBrowserNotifyText">브라우저 알림 켜기</span>
+            </button>
+            <button id="btnTestNotify" type="button" class="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold whitespace-nowrap transition-colors">
+              테스트
+            </button>
+          </div>
+          <!-- Native OS Alarm Status -->
+          <div id="nativeAlarmStatusBox" class="hidden rounded-xl bg-slate-50 border border-slate-200/80 p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-[11px] font-bold text-slate-700 flex items-center gap-1 whitespace-nowrap">
+                <i data-lucide="smartphone" class="w-3.5 h-3.5 text-indigo-600"></i>
+                OS 백그라운드 알림 예약
+              </p>
+              <span id="nativeAlarmStatusBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 whitespace-nowrap">확인 중</span>
+            </div>
+            <p id="nativeAlarmStatusText" class="text-[11px] text-slate-500 leading-relaxed"></p>
+            <div class="flex items-center gap-1.5">
+              <button id="btnNativeNotifyPerm" type="button" class="flex-1 py-1.5 px-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-slate-700 whitespace-nowrap transition-colors">알림 권한 요청</button>
+              <button id="btnExactAlarm" type="button" class="flex-1 py-1.5 px-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-slate-700 whitespace-nowrap transition-colors">정확 알람 설정</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Today's Triggered Alerts -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+              오늘 발송 대상 알림
+            </h3>
+            <span id="todayAlertCount" class="text-xs font-bold text-rose-600">0건</span>
+          </div>
+          <div id="todayAlertsList" class="space-y-2"></div>
+        </div>
+
+        <!-- Upcoming Alert Schedule -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+              다가오는 알림 일정 (30일)
+            </h3>
+            <span id="upcomingAlertCount" class="text-xs font-bold text-slate-500">0건</span>
+          </div>
+          <div id="upcomingAlertsList" class="space-y-2"></div>
+        </div>
+
+        <!-- Cancelled Alerts (Completed Coupons) -->
+        <div class="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-xs space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+              알림 해제됨 (사용 완료)
+            </h3>
+            <span id="clearedAlertCount" class="text-xs font-bold text-emerald-600">0건</span>
+          </div>
+          <div id="clearedAlertsList" class="space-y-2"></div>
+        </div>
+      </section>
+
+      <!-- Compact Footer Utilities -->
+      <footer class="pt-2 pb-2 flex items-center justify-between gap-2 text-[11px] text-slate-400 border-t border-slate-200/70">
+        <span class="truncate">기기 내 자동 저장</span>
+        <div class="flex items-center gap-2.5 shrink-0 whitespace-nowrap">
+          <button id="btnExportJson" type="button" class="hover:text-slate-600">백업</button>
+          <label class="cursor-pointer hover:text-slate-600">
+            <span>복원</span>
+            <input id="inputImportJson" type="file" accept="application/json" class="hidden" />
+          </label>
+          <button id="btnResetSample" type="button" class="hover:text-slate-600">샘플 초기화</button>
+        </div>
+      </footer>
+    </main>
+
+    <!-- FIXED MOBILE BOTTOM TAB BAR -->
+    <nav aria-label="하단 메뉴" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[448px] z-30 bg-white/95 backdrop-blur border-t border-slate-200 safe-bottom">
+      <div class="grid grid-cols-3 h-16">
+        <button id="navList" type="button" data-view="list" class="nav-btn flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors whitespace-nowrap">
+          <i data-lucide="ticket" class="w-5 h-5"></i>
+          <span>쿠폰함</span>
+        </button>
+        <button id="navCalendar" type="button" data-view="calendar" class="nav-btn flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors whitespace-nowrap">
+          <i data-lucide="calendar-days" class="w-5 h-5"></i>
+          <span>캘린더</span>
+        </button>
+        <button id="navAlerts" type="button" data-view="alerts" class="nav-btn flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors whitespace-nowrap relative">
+          <div class="relative">
+            <i data-lucide="bell" class="w-5 h-5"></i>
+            <span id="navAlertBadge" class="hidden absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold inline-flex items-center justify-center">0</span>
+          </div>
+          <span>알림</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- MODAL: ADD / SCAN COUPON (Mobile Bottom Sheet) -->
+  <div id="addModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end justify-center">
+    <div class="bg-white w-full max-w-[448px] rounded-t-3xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-slide-up safe-bottom">
+      <div class="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-900">새 기프티콘 / 쿠폰 등록</h2>
+        <button id="btnCloseAddModal" type="button" aria-label="닫기" class="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Mode Switcher Tabs -->
+      <div class="px-4 pt-3">
+        <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-xl">
+          <button type="button" data-add-tab="image" class="add-tab-btn py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap">
+            <i data-lucide="scan-line" class="w-3.5 h-3.5"></i>이미지
+          </button>
+          <button type="button" data-add-tab="sms" class="add-tab-btn py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap">
+            <i data-lucide="message-square-text" class="w-3.5 h-3.5"></i>문자(SMS)
+          </button>
+          <button type="button" data-add-tab="manual" class="add-tab-btn py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>직접입력
+          </button>
+        </div>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-3.5">
+        <!-- TAB 1: IMAGE OCR -->
+        <div id="addTabImage" class="space-y-2.5">
+          <div id="dropZone" class="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-2xl p-4 text-center transition-colors cursor-pointer bg-slate-50/70">
+            <input id="imageFileInput" type="file" accept="image/*" class="hidden" />
+            <div id="dropZonePrompt">
+              <div class="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mx-auto mb-2">
+                <i data-lucide="image-plus" class="w-5 h-5"></i>
+              </div>
+              <p class="text-xs font-bold text-slate-800">기프티콘 이미지를 탭하여 업로드하세요</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">브랜드 · 상품명 · 유효기간 · 번호 자동 판독</p>
+            </div>
+            <div id="imagePreviewWrap" class="hidden space-y-2">
+              <img id="imagePreview" alt="업로드한 기프티콘 미리보기" class="max-h-44 mx-auto rounded-xl shadow-xs border border-slate-200 object-contain" />
+              <div class="flex items-center justify-center gap-2">
+                <button id="btnChangeImage" type="button" class="text-xs font-bold text-indigo-600">다른 이미지</button>
+                <span class="text-slate-300">|</span>
+                <button id="btnRemoveImage" type="button" class="text-xs font-bold text-rose-500">제거</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <button id="btnGenerateSampleImg" type="button" class="text-xs font-bold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 whitespace-nowrap">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+              샘플 이미지로 OCR 테스트
+            </button>
+            <span id="ocrBadge" class="text-[11px] font-medium text-slate-400 truncate"></span>
+          </div>
+
+          <!-- OCR Progress Bar -->
+          <div id="ocrProgressWrap" class="hidden rounded-xl bg-indigo-50 border border-indigo-100 p-2.5 space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] font-bold text-indigo-800">
+              <span id="ocrStatusText">이미지 글자 판독 준비 중...</span>
+              <span id="ocrPercentText">0%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-indigo-200/70 overflow-hidden">
+              <div id="ocrProgressBar" class="h-full bg-indigo-600 rounded-full transition-all duration-200" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <details id="ocrRawDetails" class="hidden text-xs bg-slate-50 rounded-xl border border-slate-200 p-2">
+            <summary class="cursor-pointer font-semibold text-slate-600 text-[11px]">판독된 원문 텍스트 보기</summary>
+            <pre id="ocrRawText" class="mt-1.5 whitespace-pre-wrap text-[10px] text-slate-500 font-mono max-h-24 overflow-y-auto"></pre>
+          </details>
+        </div>
+
+        <!-- TAB 2: SMS PARSING -->
+        <div id="addTabSms" class="hidden space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="smsInput" class="text-xs font-bold text-slate-700">당첨/선물 문자 붙여넣기</label>
+            <button id="btnFillSampleSms" type="button" class="text-xs font-bold text-indigo-600">예시 문자 넣기</button>
+          </div>
+          <textarea id="smsInput" rows="4" placeholder="[Web발신] 이벤트 당첨을 축하드립니다!&#10;상품: 투썸플레이스 케이크&#10;쿠폰번호: 9384-2019-4821&#10;유효기간: 2027.01.10까지" class="w-full rounded-xl border border-slate-200 p-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"></textarea>
+          <button id="btnParseSms" type="button" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5">
+            <i data-lucide="wand-2" class="w-3.5 h-3.5"></i>
+            문자에서 유효기간 · 상품명 자동 추출
+          </button>
+        </div>
+
+        <!-- SHARED FORM FIELDS -->
+        <form id="couponForm" class="space-y-3 pt-2 border-t border-slate-100">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="min-w-0">
+              <label for="fieldBrand" class="block text-[11px] font-bold text-slate-700 mb-1">브랜드 <span class="text-rose-500">*</span></label>
+              <input id="fieldBrand" type="text" required placeholder="예: 스타벅스" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            </div>
+            <div class="min-w-0">
+              <label for="fieldExpiry" class="block text-[11px] font-bold text-slate-700 mb-1">유효기간 <span class="text-rose-500">*</span></label>
+              <input id="fieldExpiry" type="date" required class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            </div>
+          </div>
+
+          <div>
+            <label for="fieldTitle" class="block text-[11px] font-bold text-slate-700 mb-1">상품명 / 쿠폰명 <span class="text-rose-500">*</span></label>
+            <input id="fieldTitle" type="text" required placeholder="예: 아이스 카페 아메리카노 T" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="min-w-0">
+              <label for="fieldCode" class="block text-[11px] font-bold text-slate-700 mb-1">쿠폰번호 (선택)</label>
+              <input id="fieldCode" type="text" placeholder="9012-3456-7890" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+            </div>
+            <div class="min-w-0">
+              <label for="fieldSource" class="block text-[11px] font-bold text-slate-700 mb-1">수신 경로</label>
+              <select id="fieldSource" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30">
+                <option value="선물(기프티콘)">선물 (기프티콘)</option>
+                <option value="이벤트 당첨(문자)">이벤트 당첨</option>
+                <option value="직접 구매/할인">직접 구매</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="fieldMemo" class="block text-[11px] font-bold text-slate-700 mb-1">메모 (선택)</label>
+            <input id="fieldMemo" type="text" placeholder="예: 생일선물, 매장 방문 사용" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500" />
+          </div>
+
+          <!-- Reminder Schedule Checkboxes -->
+          <div class="rounded-xl bg-slate-50 border border-slate-200/80 p-2.5">
+            <p class="text-[11px] font-bold text-slate-700 mb-2 flex items-center gap-1">
+              <i data-lucide="bell-ring" class="w-3.5 h-3.5 text-indigo-600"></i>
+              자동 알림 일정 (캘린더 저장)
+            </p>
+            <div class="flex flex-wrap gap-1.5">
+              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" name="alertDays" value="14" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+                14일 전
+              </label>
+              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" name="alertDays" value="7" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+                7일 전
+              </label>
+              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" name="alertDays" value="3" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+                3일 전
+              </label>
+              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" name="alertDays" value="1" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+                1일 전
+              </label>
+              <label class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap">
+                <input type="checkbox" name="alertDays" value="0" checked class="rounded text-indigo-600 focus:ring-indigo-500" />
+                당일
+              </label>
+            </div>
+          </div>
+
+          <div class="pt-1 flex items-center gap-2">
+            <button id="btnCancelAdd" type="button" class="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold transition-colors">
+              취소
+            </button>
+            <button type="submit" class="flex-[2] py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-xs transition-colors flex items-center justify-center gap-1.5">
+              <i data-lucide="calendar-check" class="w-4 h-4"></i>
+              캘린더에 저장
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: COUPON DETAIL (Mobile Bottom Sheet) -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end justify-center">
+    <div class="bg-white w-full max-w-[448px] rounded-t-3xl shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden animate-slide-up safe-bottom">
+      <div class="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="detailDdayBadge" class="px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 whitespace-nowrap"></span>
+          <h2 id="detailBrand" class="text-sm font-bold text-slate-900 truncate"></h2>
+        </div>
+        <button id="btnCloseDetailModal" type="button" aria-label="닫기" class="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500 shrink-0">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div id="detailBody" class="p-4 overflow-y-auto space-y-3.5"></div>
+
+      <div id="detailFooter" class="px-4 py-3 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2"></div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION (Above Bottom Tab Bar) -->
+  <div id="toastContainer" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-[92%] max-w-[420px]"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'gifticon_manager_coupons_v1';
+      const THEME_KEY = 'gifticon_theme_v1';
+      const DEFAULT_ALERTS = [14, 7, 3, 1, 0];
+
+      // --- Native Android Bridge (AndroidBridge는 안드로이드 APK에서만 주입됨) ---
+      const NativeBridge = (function () {
+        const rawBridge = (typeof window.AndroidBridge !== 'undefined' && window.AndroidBridge) ? window.AndroidBridge : null;
+        let available = false;
+        if (rawBridge) {
+          try { available = String(rawBridge.isNativeApp()) === '1'; } catch (e) { available = false; }
+        }
+        return {
+          available: available,
+          call: function (method) {
+            if (!available || !rawBridge) return null;
+            try {
+              const fn = rawBridge[method];
+              if (typeof fn !== 'function') return null;
+              const args = Array.prototype.slice.call(arguments, 1);
+              const res = fn.apply(rawBridge, args);
+              return (res === undefined || res === null) ? null : res;
+            } catch (e) {
+              return null;
+            }
+          },
+          json: function (method) {
+            const raw = this.call.apply(this, arguments);
+            if (!raw) return null;
+            try { return typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return null; }
+          }
+        };
+      })();
+
+      const KNOWN_BRANDS = [
+        '스타벅스', '투썸플레이스', '메가커피', '메가MGC커피', '이디야', '컴포즈커피', '빽다방', '할리스', '폴바셋', '공차',
+        '배스킨라빈스', '베스킨라빈스', '설빙', '파리바게뜨', '뚜레쥬르', '던킨', '크리스피크림',
+        'BBQ', 'BHC', '교촌치킨', '굽네치킨', '네네치킨', '푸라닭', '도미노피자', '피자헛', '맥도날드', '버거킹', '롯데리아', '맘스터치', '써브웨이',
+        'CU', 'GS25', '세븐일레븐', '이마트24', '올리브영', '다이소', '이마트', '신세계', '롯데백화점', '현대백화점', '홈플러스',
+        'CGV', '롯데시네마', '메가박스', '배달의민족', '요기요', '쿠팡이츠', '네이버페이', '카카오페이', '구글기프트카드'
+      ];
+
+      let state = {
+        theme: 'light',
+        view: 'list',
+        filter: 'available',
+        search: '',
+        sort: 'expiryAsc',
+        calYear: new Date().getFullYear(),
+        calMonth: new Date().getMonth(),
+        selectedDate: formatDateISO(new Date()),
+        addTab: 'image',
+        pendingImageDataUrl: null,
+        detailId: null,
+        nativeStatus: null,
+        nativeScan: { type: null, active: false, cancelled: false, total: 0, processed: 0, added: 0, skipped: 0, failed: 0 },
+        coupons: []
+      };
+
+      // --- Date Helpers ---
+      function startOfToday() {
+        const now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      }
+
+      function parseISODate(iso) {
+        if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+        const [y, m, d] = iso.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      }
+
+      function formatDateISO(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function addDaysISO(baseDate, days) {
+        const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + days);
+        return formatDateISO(d);
+      }
+
+      function diffDaysFromToday(iso) {
+        const target = parseISODate(iso);
+        if (!target) return 0;
+        const today = startOfToday();
+        return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      }
+
+      function formatKoreanDate(iso) {
+        const d = parseISODate(iso);
+        if (!d) return iso || '-';
+        const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+        return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')} (${weekdays[d.getDay()]})`;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      // --- Theme (Light / Dark) ---
+      function getSavedTheme() {
+        try {
+          const v = localStorage.getItem(THEME_KEY);
+          return (v === 'light' || v === 'dark') ? v : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function getSystemTheme() {
+        try {
+          return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        } catch (e) {
+          return 'light';
+        }
+      }
+
+      function getEffectiveTheme() {
+        return getSavedTheme() || getSystemTheme();
+      }
+
+      function currentTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      }
+
+      function syncNativeTheme(theme) {
+        if (!NativeBridge.available) return;
+        NativeBridge.call('setTheme', theme === 'dark' ? 'dark' : 'light');
+      }
+
+      function applyTheme(theme) {
+        const isDark = theme === 'dark';
+        state.theme = isDark ? 'dark' : 'light';
+        if (isDark) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        } else {
+          document.documentElement.removeAttribute('data-theme');
+        }
+        document.documentElement.style.backgroundColor = isDark ? '#0f141a' : '#eef2f6';
+        const metaTheme = document.getElementById('meta-theme-color');
+        if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0f141a' : '#f8fafc');
+        const btn = document.getElementById('btnToggleTheme');
+        if (btn) {
+          btn.setAttribute('aria-label', isDark ? '라이트 모드로 전환' : '다크 모드로 전환');
+          btn.setAttribute('title', isDark ? '라이트 모드' : '다크 모드');
+          btn.innerHTML = `<i id="themeIcon" data-lucide="${isDark ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
+        }
+        syncNativeTheme(state.theme);
+        if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+      }
+
+      function toggleTheme() {
+        const next = currentTheme() === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore storage errors */ }
+        applyTheme(next);
+      }
+
+      function initTheme() {
+        applyTheme(getEffectiveTheme());
+        // 사용자가 직접 고르기 전까지는 시스템 다크모드 변경을 따라간다.
+        try {
+          if (window.matchMedia) {
+            const mq = window.matchMedia('(prefers-color-scheme: dark)');
+            const onMq = (e) => {
+              if (getSavedTheme() === null) applyTheme(e.matches ? 'dark' : 'light');
+            };
+            if (mq.addEventListener) mq.addEventListener('change', onMq);
+            else if (mq.addListener) mq.addListener(onMq);
+          }
+        } catch (e) { /* ignore */ }
+      }
+
+      // --- Storage ---
+      function loadCoupons() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        } catch (e) {
+          // ignore storage errors
+        }
+        return createSampleCoupons();
+      }
+
+      function saveCoupons() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.coupons));
+        } catch (e) {
+          // 저장 공간 부족 시 오래된 항목의 이미지부터 제거하고 재시도
+          try {
+            const light = state.coupons.map((c, i) => (i < 3 ? c : Object.assign({}, c, { imageDataUrl: null })));
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(light));
+          } catch (e2) {
+            try {
+              const noImg = state.coupons.map((c) => Object.assign({}, c, { imageDataUrl: null }));
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(noImg));
+            } catch (e3) {
+              // ignore storage errors
+            }
+          }
+        }
+        syncNativeAlarms();
+      }
+
+      function createSampleCoupons() {
+        const today = startOfToday();
+        return [
+          {
+            id: 'sample-1',
+            brand: '스타벅스',
+            title: '아이스 카페 아메리카노 T',
+            expiryDate: addDaysISO(today, 0),
+            code: '9041-2837-5120',
+            source: '선물(기프티콘)',
+            memo: '생일 선물로 받은 쿠폰 (오늘 만료!)',
+            status: 'active',
+            usedAt: null,
+            alertDays: [14, 7, 3, 1, 0],
+            imageDataUrl: null,
+            createdAt: Date.now() - 86400000 * 10
+          },
+          {
+            id: 'sample-2',
+            brand: '배스킨라빈스',
+            title: '파인트 아이스크림',
+            expiryDate: addDaysISO(today, 3),
+            code: '8812-4091-3347',
+            source: '이벤트 당첨(문자)',
+            memo: '카드사 출석 이벤트 당첨',
+            status: 'active',
+            usedAt: null,
+            alertDays: [14, 7, 3, 1, 0],
+            imageDataUrl: null,
+            createdAt: Date.now() - 86400000 * 7
+          },
+          {
+            id: 'sample-3',
+            brand: 'BBQ',
+            title: '황금올리브치킨 + 콜라 1.25L',
+            expiryDate: addDaysISO(today, 7),
+            code: '7720-9918-4512',
+            source: '선물(기프티콘)',
+            memo: '주말 저녁에 주문하기',
+            status: 'active',
+            usedAt: null,
+            alertDays: [14, 7, 3, 1, 0],
+            imageDataUrl: null,
+            createdAt: Date.now() - 86400000 * 5
+          },
+          {
+            id: 'sample-4',
+            brand: 'CU',
+            title: '모바일 상품권 5,000원권',
+            expiryDate: addDaysISO(today, 14),
+            code: '4120-8831-0029',
+            source: '이벤트 당첨(문자)',
+            memo: '설문조사 참여 리워드',
+            status: 'active',
+            usedAt: null,
+            alertDays: [14, 7, 3, 1, 0],
+            imageDataUrl: null,
+            createdAt: Date.now() - 86400000 * 2
+          },
+          {
+            id: 'sample-5',
+            brand: 'CGV',
+            title: '2D 일반 영화관람권',
+            expiryDate: addDaysISO(today, 5),
+            code: '5519-2204-8810',
+            source: '선물(기프티콘)',
+            memo: '사용 완료 (알림 자동 해제됨)',
+            status: 'used',
+            usedAt: Date.now() - 86400000,
+            alertDays: [14, 7, 3, 1, 0],
+            imageDataUrl: null,
+            createdAt: Date.now() - 86400000 * 12
+          }
+        ];
+      }
+
+      // --- Coupon Status & Alert Calculations ---
+      function getCouponMeta(coupon) {
+        const dday = diffDaysFromToday(coupon.expiryDate);
+        const isUsed = coupon.status === 'used';
+        const isExpired = !isUsed && dday < 0;
+
+        let badgeText = '';
+        let badgeClass = '';
+        let calPillClass = '';
+
+        if (isUsed) {
+          badgeText = '사용 완료';
+          badgeClass = 'bg-emerald-100 text-emerald-700';
+          calPillClass = 'bg-emerald-50 text-emerald-700 line-through opacity-75 border border-emerald-200';
+        } else if (isExpired) {
+          badgeText = `만료`;
+          badgeClass = 'bg-slate-200 text-slate-600';
+          calPillClass = 'bg-slate-100 text-slate-500 border border-slate-200';
+        } else if (dday === 0) {
+          badgeText = 'D-Day';
+          badgeClass = 'bg-rose-600 text-white';
+          calPillClass = 'bg-rose-500 text-white font-bold';
+        } else if (dday <= 3) {
+          badgeText = `D-${dday}`;
+          badgeClass = 'bg-rose-100 text-rose-700';
+          calPillClass = 'bg-rose-100 text-rose-800 border border-rose-200 font-bold';
+        } else if (dday <= 14) {
+          badgeText = `D-${dday}`;
+          badgeClass = 'bg-amber-100 text-amber-800';
+          calPillClass = 'bg-amber-100 text-amber-800 border border-amber-200';
+        } else {
+          badgeText = `D-${dday}`;
+          badgeClass = 'bg-indigo-100 text-indigo-700';
+          calPillClass = 'bg-indigo-50 text-indigo-700 border border-indigo-200';
+        }
+
+        return { dday, isUsed, isExpired, badgeText, badgeClass, calPillClass };
+      }
+
+      function getAlertScheduleForCoupon(coupon) {
+        const expDate = parseISODate(coupon.expiryDate);
+        if (!expDate) return [];
+        const daysList = Array.isArray(coupon.alertDays) ? coupon.alertDays : DEFAULT_ALERTS;
+        const todayISO = formatDateISO(startOfToday());
+        return daysList
+          .slice()
+          .sort((a, b) => b - a)
+          .map((offset) => {
+            const alertDateISO = addDaysISO(expDate, -offset);
+            const daysUntilAlert = diffDaysFromToday(alertDateISO);
+            return {
+              offset,
+              label: offset === 0 ? '당일' : `${offset}일 전`,
+              dateISO: alertDateISO,
+              isToday: alertDateISO === todayISO,
+              isPast: daysUntilAlert < 0,
+              daysUntilAlert
+            };
+          });
+      }
+
+      function getAllActiveAlerts() {
+        const todayAlerts = [];
+        const upcomingAlerts = [];
+        const todayISO = formatDateISO(startOfToday());
+
+        state.coupons.forEach((c) => {
+          if (c.status === 'used') return;
+          const dday = diffDaysFromToday(c.expiryDate);
+          if (dday < 0) return;
+          const schedule = getAlertScheduleForCoupon(c);
+          schedule.forEach((item) => {
+            if (item.dateISO === todayISO) {
+              todayAlerts.push({ coupon: c, alert: item });
+            } else if (item.daysUntilAlert > 0 && item.daysUntilAlert <= 30) {
+              upcomingAlerts.push({ coupon: c, alert: item });
+            }
+          });
+        });
+
+        todayAlerts.sort((a, b) => a.alert.offset - b.alert.offset);
+        upcomingAlerts.sort((a, b) => a.alert.daysUntilAlert - b.alert.daysUntilAlert || a.alert.offset - b.alert.offset);
+        return { todayAlerts, upcomingAlerts };
+      }
+
+      // --- Smart Text Parser (OCR & SMS) ---
+      function parseCouponText(rawText) {
+        const text = (rawText || '').replace(/\r/g, '\n');
+        const result = { brand: '', title: '', expiryDate: '', code: '' };
+
+        const upperText = text.toUpperCase();
+        for (const brand of KNOWN_BRANDS) {
+          if (upperText.includes(brand.toUpperCase())) {
+            result.brand = brand;
+            break;
+          }
+        }
+
+        const candidates = [];
+        const currentYear = new Date().getFullYear();
+
+        const fullDateRegex = /(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?/g;
+        let m;
+        while ((m = fullDateRegex.exec(text)) !== null) {
+          const y = parseInt(m[1], 10);
+          const mo = parseInt(m[2], 10);
+          const d = parseInt(m[3], 10);
+          if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+            candidates.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+          }
+        }
+
+        if (candidates.length === 0) {
+          const shortYearRegex = /(?:^|[^\d])(\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})(?:[^\d]|$)/g;
+          while ((m = shortYearRegex.exec(text)) !== null) {
+            const y = 2000 + parseInt(m[1], 10);
+            const mo = parseInt(m[2], 10);
+            const d = parseInt(m[3], 10);
+            if (y >= 2020 && y <= 2035 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+              candidates.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+            }
+          }
+        }
+
+        if (candidates.length === 0) {
+          const mdRegex = /(?:유효기간|만료|마감|~|까지)[^\d\n]{0,10}(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?/g;
+          while ((m = mdRegex.exec(text)) !== null) {
+            const mo = parseInt(m[1], 10);
+            const d = parseInt(m[2], 10);
+            if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+              let y = currentYear;
+              const testDate = new Date(y, mo - 1, d);
+              if (testDate < startOfToday()) y += 1;
+              candidates.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+            }
+          }
+        }
+
+        if (candidates.length > 0) {
+          candidates.sort();
+          result.expiryDate = candidates[candidates.length - 1];
+        }
+
+        const codeMatch = text.match(/(?:\d{4}[\s\-]?){3,4}/);
+        if (codeMatch) {
+          const digits = codeMatch[0].replace(/\D/g, '');
+          if (digits.length >= 12 && digits.length <= 16) {
+            result.code = digits.replace(/(.{4})(?=.)/g, '$1-');
+          }
+        }
+
+        const labeledProduct = text.match(/(?:상품명|상품|품목|교환상품|선물)\s*[:：]\s*([^\n]+)/);
+        if (labeledProduct && labeledProduct[1].trim()) {
+          let title = labeledProduct[1].trim();
+          if (result.brand && title.startsWith(result.brand)) {
+            title = title.slice(result.brand.length).trim();
+          }
+          result.title = title;
+        } else {
+          const lines = text
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => l.length >= 3 && l.length <= 45);
+          for (const line of lines) {
+            if (/유효기간|만료|교환처|바코드|쿠폰번호|Web발신|축하|안내|사용처|http/i.test(line)) continue;
+            if (/^\d[\d\s\-.:/]+$/.test(line)) continue;
+            if (result.brand && line === result.brand) continue;
+            result.title = line.replace(result.brand, '').trim() || line;
+            break;
+          }
+        }
+
+        return result;
+      }
+
+      // --- OCR Runner ---
+      async function runOcrOnImage(dataUrl) {
+        const progressWrap = document.getElementById('ocrProgressWrap');
+        const statusText = document.getElementById('ocrStatusText');
+        const percentText = document.getElementById('ocrPercentText');
+        const progressBar = document.getElementById('ocrProgressBar');
+        const rawDetails = document.getElementById('ocrRawDetails');
+        const rawTextEl = document.getElementById('ocrRawText');
+        const ocrBadge = document.getElementById('ocrBadge');
+
+        progressWrap.classList.remove('hidden');
+        rawDetails.classList.add('hidden');
+        statusText.textContent = '이미지 글자 판독 엔진 로딩 중...';
+        percentText.textContent = '10%';
+        progressBar.style.width = '10%';
+        ocrBadge.textContent = '판독 중...';
+
+        try {
+          if (typeof Tesseract === 'undefined') {
+            throw new Error('OCR library unavailable');
+          }
+          const res = await Tesseract.recognize(dataUrl, 'kor+eng', {
+            logger: (info) => {
+              if (info.status === 'recognizing text') {
+                const pct = Math.max(15, Math.min(99, Math.round((info.progress || 0) * 100)));
+                statusText.textContent = '유효기간과 상품명을 판독하는 중...';
+                percentText.textContent = `${pct}%`;
+                progressBar.style.width = `${pct}%`;
+              } else if (info.status) {
+                statusText.textContent = '한국어/영문 인식 데이터 준비 중...';
+              }
+            }
+          });
+
+          const text = (res && res.data && res.data.text) ? res.data.text.trim() : '';
+          progressBar.style.width = '100%';
+          percentText.textContent = '100%';
+          statusText.textContent = '판독 완료! 아래 자동 입력된 내용을 확인하세요.';
+
+          if (text) {
+            rawTextEl.textContent = text;
+            rawDetails.classList.remove('hidden');
+            const parsed = parseCouponText(text);
+            applyParsedFields(parsed, '선물(기프티콘)');
+            ocrBadge.textContent = parsed.expiryDate ? '유효기간 인식 완료' : '날짜 확인 필요';
+            showToast('이미지 판독이 완료되었습니다.', 'success');
+          } else {
+            ocrBadge.textContent = '직접 입력 필요';
+            showToast('이미지에서 글자를 찾지 못했습니다. 직접 입력해 주세요.', 'info');
+          }
+        } catch (err) {
+          progressWrap.classList.add('hidden');
+          ocrBadge.textContent = '직접 입력 가능';
+          showToast('자동 판독에 실패했습니다. 이미지를 보며 직접 입력해 주세요.', 'info');
+        }
+      }
+
+      function applyParsedFields(parsed, defaultSource) {
+        const brandEl = document.getElementById('fieldBrand');
+        const titleEl = document.getElementById('fieldTitle');
+        const expiryEl = document.getElementById('fieldExpiry');
+        const codeEl = document.getElementById('fieldCode');
+        const sourceEl = document.getElementById('fieldSource');
+
+        if (parsed.brand) brandEl.value = parsed.brand;
+        if (parsed.title) titleEl.value = parsed.title;
+        if (parsed.expiryDate) expiryEl.value = parsed.expiryDate;
+        if (parsed.code) codeEl.value = parsed.code;
+        if (defaultSource) sourceEl.value = defaultSource;
+      }
+
+      function generateSampleGifticonImage() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = 820;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, 640, 820);
+
+        ctx.fillStyle = '#00704A';
+        ctx.fillRect(0, 0, 640, 110);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 34px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('STARBUCKS GIFTICON', 320, 68);
+
+        ctx.fillStyle = '#F1F5F9';
+        ctx.fillRect(170, 145, 300, 210);
+        ctx.fillStyle = '#00704A';
+        ctx.beginPath();
+        ctx.arc(320, 250, 56, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 28px sans-serif';
+        ctx.fillText('COFFEE', 320, 260);
+
+        const sampleExpiry = addDaysISO(startOfToday(), 14).replace(/-/g, '.');
+        ctx.fillStyle = '#0F172A';
+        ctx.textAlign = 'left';
+        ctx.font = 'bold 30px sans-serif';
+        ctx.fillText('스타벅스', 60, 420);
+        ctx.font = 'bold 34px sans-serif';
+        ctx.fillText('아이스 카페 라떼 Tall', 60, 470);
+
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(60, 505);
+        ctx.lineTo(580, 505);
+        ctx.stroke();
+
+        ctx.fillStyle = '#334155';
+        ctx.font = 'bold 26px sans-serif';
+        ctx.fillText(`유효기간 : ${sampleExpiry}`, 60, 560);
+        ctx.fillText('교환처 : 스타벅스 전국 매장', 60, 608);
+
+        ctx.fillStyle = '#0F172A';
+        let bx = 95;
+        const pattern = [4, 2, 6, 3, 2, 5, 2, 4, 6, 2, 3, 5, 2, 4, 2, 6, 3, 2, 5, 4, 2, 6, 2, 3, 5, 2, 4, 6, 2, 3, 4, 2, 5, 3, 2, 6, 2, 4];
+        pattern.forEach((w, i) => {
+          if (i % 2 === 0) ctx.fillRect(bx, 645, w * 2.3, 85);
+          bx += w * 3.1;
+        });
+
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 28px monospace';
+        ctx.fillText('9284-5103-7742', 320, 770);
+
+        return canvas.toDataURL('image/png');
+      }
+
+      // --- ICS Calendar Export ---
+      function escapeIcs(str) {
+        return String(str || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+      }
+
+      function buildIcsContent(couponsToExport) {
+        const lines = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//GifticonManager//KR',
+          'CALSCALE:GREGORIAN',
+          'METHOD:PUBLISH'
+        ];
+
+        couponsToExport.forEach((c) => {
+          const exp = parseISODate(c.expiryDate);
+          if (!exp) return;
+          const dtStart = formatDateISO(exp).replace(/-/g, '');
+          const dtEnd = addDaysISO(exp, 1).replace(/-/g, '');
+          const uid = `${c.id}@gifticon-manager.local`;
+          const summary = c.status === 'used'
+            ? `[사용완료] ${c.brand} ${c.title}`
+            : `[기프티콘 만료] ${c.brand} ${c.title}`;
+          const desc = `브랜드: ${c.brand}\\n상품명: ${c.title}${c.code ? `\\n쿠폰번호: ${c.code}` : ''}${c.memo ? `\\n메모: ${c.memo}` : ''}`;
+
+          lines.push('BEGIN:VEVENT');
+          lines.push(`UID:${uid}`);
+          lines.push(`DTSTART;VALUE=DATE:${dtStart}`);
+          lines.push(`DTEND;VALUE=DATE:${dtEnd}`);
+          lines.push(`SUMMARY:${escapeIcs(summary)}`);
+          lines.push(`DESCRIPTION:${desc}`);
+
+          if (c.status !== 'used') {
+            const alerts = Array.isArray(c.alertDays) ? c.alertDays : DEFAULT_ALERTS;
+            alerts.forEach((days) => {
+              lines.push('BEGIN:VALARM');
+              lines.push('ACTION:DISPLAY');
+              lines.push(`DESCRIPTION:${escapeIcs(`${c.brand} ${c.title} 만료 ${days === 0 ? '당일' : days + '일 전'}입니다.`)}`);
+              if (days === 0) {
+                lines.push('TRIGGER;RELATED=START:PT9H');
+              } else {
+                lines.push(`TRIGGER;RELATED=START:-P${days}DT-9H`);
+              }
+              lines.push('END:VALARM');
+            });
+          }
+
+          lines.push('END:VEVENT');
+        });
+
+        lines.push('END:VCALENDAR');
+        return lines.join('\r\n');
+      }
+
+      function downloadFile(content, filename, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      // --- Clipboard Helper ---
+      function copyText(text) {
+        if (!text) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(
+            () => showToast(`복사되었습니다: ${text}`, 'success'),
+            () => fallbackCopy(text)
+          );
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast(`복사되었습니다: ${text}`, 'success');
+        } catch (e) {
+          showToast('복사에 실패했습니다.', 'info');
+        }
+        document.body.removeChild(ta);
+      }
+
+      // --- Toast ---
+      function showToast(message, type = 'info', action = null) {
+        const container = document.getElementById('toastContainer');
+        const el = document.createElement('div');
+        const bg = type === 'success' ? 'bg-slate-900 text-white' : 'bg-slate-800 text-white';
+        el.className = `pointer-events-auto ${bg} px-3.5 py-2.5 rounded-2xl shadow-lg text-xs font-medium flex items-center justify-between gap-2.5 w-full animate-slide-up`;
+        el.innerHTML = `<span class="leading-snug">${escapeHtml(message)}</span>`;
+
+        if (action && action.label && typeof action.onClick === 'function') {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'shrink-0 px-2.5 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-bold whitespace-nowrap';
+          btn.textContent = action.label;
+          btn.addEventListener('click', () => {
+            action.onClick();
+            el.remove();
+          });
+          el.appendChild(btn);
+        }
+
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.2s ease';
+          setTimeout(() => el.remove(), 220);
+        }, action ? 4500 : 2800);
+      }
+
+      // --- State Mutations ---
+      function toggleCouponUsed(id) {
+        const c = state.coupons.find((item) => item.id === id);
+        if (!c) return;
+        const wasUsed = c.status === 'used';
+        c.status = wasUsed ? 'active' : 'used';
+        c.usedAt = wasUsed ? null : Date.now();
+        saveCoupons();
+        renderAll();
+
+        if (!wasUsed) {
+          showToast(`"${c.brand}" 사용 완료 · 알림 해제됨`, 'success', {
+            label: '실행 취소',
+            onClick: () => toggleCouponUsed(id)
+          });
+        } else {
+          showToast(`"${c.brand}" 미사용으로 복구됨`, 'info');
+        }
+      }
+
+      function deleteCoupon(id) {
+        const idx = state.coupons.findIndex((item) => item.id === id);
+        if (idx === -1) return;
+        const removed = state.coupons[idx];
+        state.coupons.splice(idx, 1);
+        saveCoupons();
+        if (state.detailId === id) closeDetailModal();
+        renderAll();
+        showToast(`"${removed.brand}" 삭제됨`, 'info', {
+          label: '되돌리기',
+          onClick: () => {
+            state.coupons.splice(idx, 0, removed);
+            saveCoupons();
+            renderAll();
+          }
+        });
+      }
+
+      // --- Rendering ---
+      function renderAll() {
+        renderNav();
+        renderStatsAndBanner();
+        renderNativeTools();
+        renderListView();
+        renderCalendarView();
+        renderAlertsView();
+        if (state.detailId) renderDetailModal(state.detailId);
+        if (window.lucide && window.lucide.createIcons) {
+          window.lucide.createIcons();
+        }
+      }
+
+      function renderNav() {
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          const active = btn.dataset.view === state.view;
+          btn.className = `nav-btn flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors whitespace-nowrap relative ${
+            active ? 'text-indigo-600' : 'text-slate-400 hover:text-slate-600'
+          }`;
+        });
+
+        document.getElementById('viewList').classList.toggle('hidden', state.view !== 'list');
+        document.getElementById('viewCalendar').classList.toggle('hidden', state.view !== 'calendar');
+        document.getElementById('viewAlerts').classList.toggle('hidden', state.view !== 'alerts');
+      }
+
+      function renderStatsAndBanner() {
+        let available = 0;
+        let soon = 0;
+        let used = 0;
+        state.coupons.forEach((c) => {
+          const m = getCouponMeta(c);
+          if (m.isUsed) {
+            used++;
+          } else if (!m.isExpired) {
+            available++;
+            if (m.dday <= 14) soon++;
+          }
+        });
+
+        const { todayAlerts } = getAllActiveAlerts();
+        document.getElementById('statAvailable').textContent = String(available);
+        document.getElementById('statSoon').textContent = String(soon);
+        document.getElementById('statAlerts').textContent = String(todayAlerts.length);
+        document.getElementById('statUsed').textContent = String(used);
+
+        const navBadge = document.getElementById('navAlertBadge');
+        if (todayAlerts.length > 0) {
+          navBadge.textContent = String(todayAlerts.length);
+          navBadge.classList.remove('hidden');
+        } else {
+          navBadge.classList.add('hidden');
+        }
+
+        const banner = document.getElementById('urgentBanner');
+        if (todayAlerts.length > 0) {
+          const first = todayAlerts[0];
+          const extra = todayAlerts.length > 1 ? ` 외 ${todayAlerts.length - 1}건` : '';
+          document.getElementById('urgentBannerText').textContent =
+            `${first.coupon.brand} ${first.coupon.title} (${first.alert.label})${extra}`;
+          banner.classList.remove('hidden');
+        } else {
+          banner.classList.add('hidden');
+        }
+      }
+
+      function renderListView() {
+        document.querySelectorAll('.filter-chip').forEach((btn) => {
+          const active = btn.dataset.filter === state.filter;
+          btn.className = `filter-chip flex-auto px-1.5 py-1.5 rounded-full text-[11px] font-bold text-center transition-all whitespace-nowrap ${
+            active
+              ? 'bg-slate-900 text-white shadow-2xs'
+              : 'bg-white border border-slate-200 text-slate-600'
+          }`;
+        });
+
+        const q = state.search.trim().toLowerCase();
+        const filtered = state.coupons.filter((c) => {
+          const m = getCouponMeta(c);
+          if (state.filter === 'available' && (m.isUsed || m.isExpired)) return false;
+          if (state.filter === 'soon' && (m.isUsed || m.isExpired || m.dday > 14)) return false;
+          if (state.filter === 'used' && !m.isUsed) return false;
+          if (state.filter === 'expired' && !m.isExpired) return false;
+
+          if (q) {
+            const hay = `${c.brand} ${c.title} ${c.memo || ''} ${c.code || ''} ${c.source || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        filtered.sort((a, b) => {
+          if (state.sort === 'createdDesc') {
+            return (b.createdAt || 0) - (a.createdAt || 0);
+          }
+          return a.expiryDate.localeCompare(b.expiryDate);
+        });
+
+        const grid = document.getElementById('couponGrid');
+        const empty = document.getElementById('listEmptyState');
+
+        if (filtered.length === 0) {
+          grid.innerHTML = '';
+          empty.classList.remove('hidden');
+          return;
+        }
+        empty.classList.add('hidden');
+
+        grid.innerHTML = filtered
+          .map((c) => {
+            const m = getCouponMeta(c);
+            const schedule = getAlertScheduleForCoupon(c);
+            const nextAlert = !m.isUsed && !m.isExpired
+              ? schedule.find((a) => a.daysUntilAlert >= 0)
+              : null;
+
+            return `
+              <article class="bg-white rounded-2xl border ${m.isUsed ? 'border-emerald-200/80 bg-emerald-50/20' : 'border-slate-200/80'} p-3.5 shadow-2xs flex flex-col gap-2.5 min-w-0">
+                <div class="flex items-start gap-3 min-w-0">
+                  ${
+                    c.imageDataUrl
+                      ? `<button type="button" data-action="detail" data-id="${c.id}" class="w-14 h-14 rounded-xl overflow-hidden border border-slate-200 shrink-0 bg-slate-50">
+                           <img src="${c.imageDataUrl}" alt="${escapeHtml(c.title)}" class="w-full h-full object-cover" />
+                         </button>`
+                      : `<button type="button" data-action="detail" data-id="${c.id}" class="w-12 h-12 rounded-xl ${m.isUsed ? 'bg-emerald-100 text-emerald-600' : 'bg-indigo-50 text-indigo-600'} flex items-center justify-center shrink-0">
+                           <i data-lucide="${m.isUsed ? 'check-circle-2' : 'gift'}" class="w-5 h-5"></i>
+                         </button>`
+                  }
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="text-xs font-bold text-slate-500 truncate">${escapeHtml(c.brand)}</span>
+                      <span class="px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 whitespace-nowrap ${m.badgeClass}">${m.badgeText}</span>
+                    </div>
+                    <button type="button" data-action="detail" data-id="${c.id}" class="text-left block w-full mt-0.5">
+                      <h3 class="text-sm font-bold ${m.isUsed ? 'line-through text-slate-400' : 'text-slate-900'} truncate">${escapeHtml(c.title)}</h3>
+                    </button>
+                    <div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
+                      <span class="inline-flex items-center gap-1 whitespace-nowrap">
+                        <i data-lucide="calendar" class="w-3 h-3"></i>
+                        ${formatKoreanDate(c.expiryDate)}
+                      </span>
+                      <span class="inline-flex items-center gap-1 whitespace-nowrap">
+                        <i data-lucide="${m.isUsed ? 'bell-off' : 'bell'}" class="w-3 h-3 ${m.isUsed ? 'text-emerald-600' : 'text-indigo-500'}"></i>
+                        ${
+                          m.isUsed
+                            ? '알림 해제됨'
+                            : m.isExpired
+                            ? '만료됨'
+                            : nextAlert
+                            ? `다음: ${nextAlert.label}`
+                            : '알림 없음'
+                        }
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <button type="button" data-action="detail" data-id="${c.id}" class="text-xs font-semibold text-slate-500 hover:text-indigo-600 whitespace-nowrap">
+                    상세 · 알림
+                  </button>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${
+                      c.code
+                        ? `<button type="button" data-action="copy" data-code="${escapeHtml(c.code)}" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold whitespace-nowrap">
+                             복사
+                           </button>`
+                        : ''
+                    }
+                    <button type="button" data-action="toggle-used" data-id="${c.id}" class="px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap flex items-center gap-1 ${
+                      m.isUsed
+                        ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }">
+                      <i data-lucide="${m.isUsed ? 'rotate-ccw' : 'check'}" class="w-3.5 h-3.5"></i>
+                      ${m.isUsed ? '복구' : '사용 완료'}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            `;
+          })
+          .join('');
+      }
+
+      function renderCalendarView() {
+        const year = state.calYear;
+        const month = state.calMonth;
+        document.getElementById('calMonthTitle').textContent = `${year}.${String(month + 1).padStart(2, '0')}`;
+
+        const firstDay = new Date(year, month, 1);
+        const startWeekday = firstDay.getDay();
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const prevMonthDays = new Date(year, month, 0).getDate();
+        const todayISO = formatDateISO(startOfToday());
+
+        const byDate = {};
+        state.coupons.forEach((c) => {
+          if (!byDate[c.expiryDate]) byDate[c.expiryDate] = [];
+          byDate[c.expiryDate].push(c);
+        });
+
+        const totalCells = Math.ceil((startWeekday + daysInMonth) / 7) * 7;
+        let html = '';
+
+        for (let i = 0; i < totalCells; i++) {
+          let cellDate;
+          let inMonth = true;
+          if (i < startWeekday) {
+            cellDate = new Date(year, month - 1, prevMonthDays - startWeekday + 1 + i);
+            inMonth = false;
+          } else if (i >= startWeekday + daysInMonth) {
+            cellDate = new Date(year, month + 1, i - (startWeekday + daysInMonth) + 1);
+            inMonth = false;
+          } else {
+            cellDate = new Date(year, month, i - startWeekday + 1);
+          }
+
+          const iso = formatDateISO(cellDate);
+          const isToday = iso === todayISO;
+          const isSelected = iso === state.selectedDate;
+          const dayItems = byDate[iso] || [];
+          const weekday = cellDate.getDay();
+
+          const dateNumClass = isToday
+            ? 'bg-indigo-600 text-white font-bold w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px]'
+            : weekday === 0
+            ? 'text-rose-500 font-bold text-[11px]'
+            : weekday === 6
+            ? 'text-blue-500 font-bold text-[11px]'
+            : 'text-slate-700 font-semibold text-[11px]';
+
+          const pillsHtml = dayItems
+            .slice(0, 2)
+            .map((c) => {
+              const m = getCouponMeta(c);
+              return `<div class="text-[9px] leading-tight px-1 py-0.5 rounded truncate w-full ${m.calPillClass}">${m.isUsed ? '✓' : ''}${escapeHtml(c.brand)}</div>`;
+            })
+            .join('');
+          const moreHtml = dayItems.length > 2
+            ? `<div class="text-[9px] text-slate-400 font-bold leading-none">+${dayItems.length - 2}</div>`
+            : '';
+
+          html += `
+            <button type="button" data-cal-date="${iso}" class="calendar-cell p-1 text-left flex flex-col gap-0.5 transition-colors focus:outline-none overflow-hidden ${
+              isSelected ? 'bg-indigo-50/80 ring-2 ring-inset ring-indigo-500' : inMonth ? 'bg-white hover:bg-slate-50' : 'bg-slate-50/60 text-slate-400'
+            }">
+              <div class="flex items-center justify-between w-full">
+                <span class="${inMonth ? dateNumClass : 'text-slate-400 text-[11px]'}">${cellDate.getDate()}</span>
+              </div>
+              <div class="space-y-0.5 w-full overflow-hidden">
+                ${pillsHtml}
+                ${moreHtml}
+              </div>
+            </button>
+          `;
+        }
+
+        document.getElementById('calendarDays').innerHTML = html;
+
+        const selectedItems = byDate[state.selectedDate] || [];
+        document.getElementById('selectedDateHeading').textContent = `${formatKoreanDate(state.selectedDate)}`;
+        document.getElementById('selectedDateSub').textContent =
+          selectedItems.length > 0
+            ? `만료 예정 ${selectedItems.length}건 (완료 ${selectedItems.filter((c) => c.status === 'used').length}건)`
+            : '이 날짜에 만료되는 쿠폰이 없습니다.';
+
+        const listEl = document.getElementById('selectedDateList');
+        if (selectedItems.length === 0) {
+          listEl.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">다른 날짜를 탭하거나 우측 버튼으로 등록해 보세요.</p>`;
+        } else {
+          listEl.innerHTML = selectedItems
+            .map((c) => {
+              const m = getCouponMeta(c);
+              return `
+                <div class="flex items-center justify-between gap-2.5 p-2.5 rounded-xl border ${m.isUsed ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-slate-50/50'}">
+                  <button type="button" data-action="detail" data-id="${c.id}" class="text-left min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${m.badgeClass}">${m.badgeText}</span>
+                      <span class="text-[11px] font-bold text-slate-500 truncate">${escapeHtml(c.brand)}</span>
+                    </div>
+                    <p class="text-xs font-bold mt-0.5 truncate ${m.isUsed ? 'line-through text-slate-400' : 'text-slate-900'}">${escapeHtml(c.title)}</p>
+                  </button>
+                  <button type="button" data-action="toggle-used" data-id="${c.id}" class="shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                    m.isUsed
+                      ? 'bg-white border border-slate-200 text-slate-600'
+                      : 'bg-emerald-600 text-white'
+                  }">
+                    ${m.isUsed ? '복구' : '사용 완료'}
+                  </button>
+                </div>
+              `;
+            })
+            .join('');
+        }
+      }
+
+      function renderAlertsView() {
+        const { todayAlerts, upcomingAlerts } = getAllActiveAlerts();
+        const usedCoupons = state.coupons.filter((c) => c.status === 'used');
+
+        document.getElementById('todayAlertCount').textContent = `${todayAlerts.length}건`;
+        document.getElementById('upcomingAlertCount').textContent = `${upcomingAlerts.length}건`;
+        document.getElementById('clearedAlertCount').textContent = `${usedCoupons.length}건`;
+
+        const btnNotifyText = document.getElementById('btnBrowserNotifyText');
+        if (NativeBridge.available) {
+          const granted = state.nativeStatus && state.nativeStatus.notifications === 'granted';
+          btnNotifyText.textContent = granted ? 'OS 알림 켜짐' : 'OS 알림 켜기';
+        } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          btnNotifyText.textContent = '브라우저 알림 켜짐';
+        } else {
+          btnNotifyText.textContent = '브라우저 알림 켜기';
+        }
+
+        const nativeBox = document.getElementById('nativeAlarmStatusBox');
+        if (nativeBox) {
+          if (NativeBridge.available && state.nativeStatus) {
+            const st = state.nativeStatus;
+            nativeBox.classList.remove('hidden');
+            const granted = st.notifications === 'granted' && st.notificationsEnabled !== false;
+            const badge = document.getElementById('nativeAlarmStatusBadge');
+            badge.textContent = granted ? '알림 허용됨' : '알림 권한 필요';
+            badge.className = `text-[10px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${granted ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`;
+            const exactTxt = st.exactAlarm ? '정확 알람 사용 가능' : '정확 알람 미허용(수 분 지연될 수 있음)';
+            let statusTxt = `OS 예약 알림 ${st.scheduledCount || 0}건 · ${exactTxt}`;
+            if (st.pendingSmsCount > 0) statusTxt += ` · 대기 문자 ${st.pendingSmsCount}건`;
+            if (st.sms !== 'granted') statusTxt += ' · 문자 권한 꺼짐';
+            else if (st.smsReceive !== 'granted') statusTxt += ' · 실시간 문자 감지 꺼짐';
+            document.getElementById('nativeAlarmStatusText').textContent = statusTxt;
+            document.getElementById('btnNativeNotifyPerm').textContent = granted ? '알림 권한 허용됨' : '알림 권한 요청';
+            document.getElementById('btnExactAlarm').textContent = st.exactAlarm ? '정확 알람 허용됨' : '정확 알람 설정';
+          } else {
+            nativeBox.classList.add('hidden');
+          }
+        }
+
+        const todayEl = document.getElementById('todayAlertsList');
+        if (todayAlerts.length === 0) {
+          todayEl.innerHTML = `<p class="text-xs text-slate-400 py-2">오늘 발송될 만료 알림이 없습니다.</p>`;
+        } else {
+          todayEl.innerHTML = todayAlerts
+            .map(({ coupon, alert }) => `
+              <div class="flex items-center justify-between gap-2.5 p-3 rounded-xl bg-rose-50/70 border border-rose-200/80">
+                <button type="button" data-action="detail" data-id="${coupon.id}" class="text-left min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold whitespace-nowrap">${alert.label}</span>
+                    <span class="text-[11px] font-bold text-slate-600 truncate">${escapeHtml(coupon.brand)}</span>
+                  </div>
+                  <p class="text-xs font-bold text-slate-900 mt-1 truncate">${escapeHtml(coupon.title)}</p>
+                  <p class="text-[11px] text-slate-500 mt-0.5">${formatKoreanDate(coupon.expiryDate)}</p>
+                </button>
+                <button type="button" data-action="toggle-used" data-id="${coupon.id}" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold whitespace-nowrap">
+                  사용 완료
+                </button>
+              </div>
+            `)
+            .join('');
+        }
+
+        const upcomingEl = document.getElementById('upcomingAlertsList');
+        if (upcomingAlerts.length === 0) {
+          upcomingEl.innerHTML = `<p class="text-xs text-slate-400 py-2">30일 이내 예정된 알림이 없습니다.</p>`;
+        } else {
+          upcomingEl.innerHTML = upcomingAlerts
+            .slice(0, 20)
+            .map(({ coupon, alert }) => `
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-100">
+                <button type="button" data-action="detail" data-id="${coupon.id}" class="text-left min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 text-[11px]">
+                    <span class="font-bold text-indigo-600 whitespace-nowrap">${formatKoreanDate(alert.dateISO)}</span>
+                    <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold whitespace-nowrap">${alert.label}</span>
+                  </div>
+                  <p class="text-xs font-semibold text-slate-800 mt-0.5 truncate">${escapeHtml(coupon.brand)} · ${escapeHtml(coupon.title)}</p>
+                </button>
+                <span class="text-[11px] font-semibold text-slate-400 shrink-0 whitespace-nowrap">${alert.daysUntilAlert}일 후</span>
+              </div>
+            `)
+            .join('');
+        }
+
+        const clearedEl = document.getElementById('clearedAlertsList');
+        if (usedCoupons.length === 0) {
+          clearedEl.innerHTML = `<p class="text-xs text-slate-400 py-2">사용 완료 처리된 쿠폰이 없습니다.</p>`;
+        } else {
+          clearedEl.innerHTML = usedCoupons
+            .map((c) => `
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50/40 border border-emerald-100">
+                <div class="min-w-0 flex-1">
+                  <p class="text-xs font-semibold text-slate-500 line-through truncate">${escapeHtml(c.brand)} · ${escapeHtml(c.title)}</p>
+                  <p class="text-[10px] text-emerald-700 mt-0.5">모든 알림 해제됨 · 캘린더 완료</p>
+                </div>
+                <button type="button" data-action="toggle-used" data-id="${c.id}" class="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-600 text-[11px] font-bold whitespace-nowrap">
+                  복구
+                </button>
+              </div>
+            `)
+            .join('');
+        }
+      }
+
+      // --- Detail Modal ---
+      function openDetailModal(id) {
+        state.detailId = id;
+        renderDetailModal(id);
+        document.getElementById('detailModal').classList.remove('hidden');
+        if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+      }
+
+      function closeDetailModal() {
+        state.detailId = null;
+        document.getElementById('detailModal').classList.add('hidden');
+      }
+
+      function renderDetailModal(id) {
+        const c = state.coupons.find((item) => item.id === id);
+        if (!c) {
+          closeDetailModal();
+          return;
+        }
+        const m = getCouponMeta(c);
+        const schedule = getAlertScheduleForCoupon(c);
+
+        const badgeEl = document.getElementById('detailDdayBadge');
+        badgeEl.textContent = m.badgeText;
+        badgeEl.className = `px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 whitespace-nowrap ${m.badgeClass}`;
+        document.getElementById('detailBrand').textContent = c.brand;
+
+        const body = document.getElementById('detailBody');
+        body.innerHTML = `
+          <div>
+            <h3 class="text-base font-bold ${m.isUsed ? 'line-through text-slate-400' : 'text-slate-900'}">${escapeHtml(c.title)}</h3>
+            <p class="text-[11px] text-slate-500 mt-0.5">수신 경로: ${escapeHtml(c.source || '직접 등록')}</p>
+          </div>
+
+          ${
+            c.imageDataUrl
+              ? `<div class="rounded-2xl border border-slate-200 bg-slate-50 p-2 text-center">
+                   <img src="${c.imageDataUrl}" alt="${escapeHtml(c.title)}" class="max-h-56 mx-auto rounded-xl object-contain" />
+                 </div>`
+              : ''
+          }
+
+          <div class="grid grid-cols-2 gap-2">
+            <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5 min-w-0">
+              <p class="text-[10px] font-medium text-slate-500">유효기간 (마감일)</p>
+              <p class="text-xs font-bold text-slate-900 mt-0.5">${formatKoreanDate(c.expiryDate)}</p>
+            </div>
+            <div class="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5 min-w-0">
+              <p class="text-[10px] font-medium text-slate-500">쿠폰번호 (탭하여 복사)</p>
+              ${
+                c.code
+                  ? `<button type="button" data-action="copy" data-code="${escapeHtml(c.code)}" class="text-xs font-bold font-mono text-indigo-600 hover:underline mt-0.5 text-left break-all">${escapeHtml(c.code)}</button>`
+                  : `<p class="text-xs text-slate-400 mt-0.5">미입력</p>`
+              }
+            </div>
+          </div>
+
+          ${
+            c.memo
+              ? `<div class="rounded-xl bg-slate-50 border border-slate-200/70 p-2.5">
+                   <p class="text-[10px] font-medium text-slate-500">메모</p>
+                   <p class="text-xs text-slate-700 mt-0.5">${escapeHtml(c.memo)}</p>
+                 </div>`
+              : ''
+          }
+
+          <div class="rounded-xl border ${m.isUsed ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-white'} p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs font-bold text-slate-800 flex items-center gap-1 whitespace-nowrap">
+                <i data-lucide="${m.isUsed ? 'bell-off' : 'bell-ring'}" class="w-3.5 h-3.5 ${m.isUsed ? 'text-emerald-600' : 'text-indigo-600'}"></i>
+                5단계 알림
+              </p>
+              <span class="text-[11px] font-bold ${m.isUsed ? 'text-emerald-700' : 'text-indigo-600'} whitespace-nowrap">
+                ${m.isUsed ? '사용 완료로 해제됨' : '활성화됨'}
+              </span>
+            </div>
+            <div class="grid grid-cols-5 gap-1 text-center">
+              ${schedule
+                .map((s) => {
+                  let cls = 'bg-slate-50 border-slate-200 text-slate-600';
+                  if (m.isUsed) cls = 'bg-white/60 border-emerald-200 text-slate-400 line-through';
+                  else if (s.isToday) cls = 'bg-rose-600 border-rose-600 text-white font-bold';
+                  else if (s.isPast) cls = 'bg-slate-100 border-slate-200 text-slate-400';
+                  else cls = 'bg-indigo-50 border-indigo-200 text-indigo-700 font-bold';
+                  return `
+                    <div class="rounded-lg border px-0.5 py-1.5 min-w-0 ${cls}">
+                      <div class="text-[10px] whitespace-nowrap">${s.label}</div>
+                      <div class="text-[9px] opacity-80 mt-0.5">${s.dateISO.slice(5)}</div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        `;
+
+        const footer = document.getElementById('detailFooter');
+        footer.innerHTML = `
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" data-action="delete" data-id="${c.id}" class="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 text-xs font-bold whitespace-nowrap">
+              삭제
+            </button>
+            <button type="button" data-action="export-single-ics" data-id="${c.id}" class="px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold whitespace-nowrap">
+              .ics
+            </button>
+          </div>
+          <button type="button" data-action="toggle-used" data-id="${c.id}" class="flex-1 py-2 px-3 rounded-xl text-xs font-bold whitespace-nowrap ${
+            m.isUsed
+              ? 'bg-slate-200 text-slate-800'
+              : 'bg-emerald-600 text-white shadow-xs'
+          }">
+            ${m.isUsed ? '미사용 복구' : '사용 완료 & 알림 해제'}
+          </button>
+        `;
+      }
+
+      // --- Add Modal ---
+      function openAddModal(prefillDateISO = null) {
+        document.getElementById('couponForm').reset();
+        document.getElementById('smsInput').value = '';
+        state.pendingImageDataUrl = null;
+        document.getElementById('imagePreviewWrap').classList.add('hidden');
+        document.getElementById('dropZonePrompt').classList.remove('hidden');
+        document.getElementById('ocrProgressWrap').classList.add('hidden');
+        document.getElementById('ocrRawDetails').classList.add('hidden');
+        document.getElementById('ocrBadge').textContent = '';
+
+        document.getElementById('fieldExpiry').value = prefillDateISO || addDaysISO(startOfToday(), 30);
+
+        document.querySelectorAll('input[name="alertDays"]').forEach((cb) => {
+          cb.checked = true;
+        });
+
+        setAddTab('image');
+        document.getElementById('addModal').classList.remove('hidden');
+        if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+      }
+
+      function closeAddModal() {
+        document.getElementById('addModal').classList.add('hidden');
+      }
+
+      function setAddTab(tab) {
+        state.addTab = tab;
+        document.querySelectorAll('.add-tab-btn').forEach((btn) => {
+          const active = btn.dataset.addTab === tab;
+          btn.className = `add-tab-btn py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
+            active ? 'bg-white text-indigo-600 shadow-2xs' : 'text-slate-600'
+          }`;
+        });
+        document.getElementById('addTabImage').classList.toggle('hidden', tab !== 'image');
+        document.getElementById('addTabSms').classList.toggle('hidden', tab !== 'sms');
+      }
+
+      function handleImageDataUrl(dataUrl) {
+        state.pendingImageDataUrl = dataUrl;
+        document.getElementById('imagePreview').src = dataUrl;
+        document.getElementById('dropZonePrompt').classList.add('hidden');
+        document.getElementById('imagePreviewWrap').classList.remove('hidden');
+        runOcrOnImage(dataUrl);
+      }
+
+      function handleImageFile(file) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('이미지 파일(JPG, PNG 등)만 업로드할 수 있습니다.', 'info');
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 900;
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              const ratio = Math.min(maxDim / w, maxDim / h);
+              w = Math.round(w * ratio);
+              h = Math.round(h * ratio);
+            }
+            const c = document.createElement('canvas');
+            c.width = w;
+            c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            const compressed = c.toDataURL('image/jpeg', 0.85);
+            handleImageDataUrl(compressed);
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      // --- Browser Notification Helpers ---
+      function requestBrowserNotification() {
+        if (NativeBridge.available) {
+          const res = NativeBridge.call('requestNotificationPermission');
+          refreshNativeStatus();
+          if (res === 'granted') {
+            showToast('OS 알림이 이미 활성화되어 있습니다.', 'success');
+          } else {
+            showToast('OS 알림 권한을 허용하면 백그라운드에서도 만료 알림이 표시됩니다.', 'info');
+          }
+          return;
+        }
+        try {
+          if (typeof Notification === 'undefined') {
+            showToast('이 환경에서는 앱 내 알림 배너로 안내해 드립니다.', 'info');
+            return;
+          }
+          if (Notification.permission === 'granted') {
+            showToast('브라우저 알림이 이미 활성화되어 있습니다.', 'success');
+            return;
+          }
+          Notification.requestPermission().then((perm) => {
+            renderAlertsView();
+            if (perm === 'granted') {
+              showToast('브라우저 알림이 활성화되었습니다!', 'success');
+            } else {
+              showToast('알림 권한이 허용되지 않았습니다. 앱 내 알림 센터를 이용해 주세요.', 'info');
+            }
+          });
+        } catch (e) {
+          showToast('현재 환경에서는 앱 내 알림 배너로 안내해 드립니다.', 'info');
+        }
+      }
+
+      function triggerTestNotification() {
+        const { todayAlerts } = getAllActiveAlerts();
+        const msg = todayAlerts.length > 0
+          ? `[만료 알림] ${todayAlerts[0].coupon.brand} ${todayAlerts[0].coupon.title} (${todayAlerts[0].alert.label})`
+          : '[알림 테스트] 만료 14·7·3·1일 전 및 당일에 알림이 표시됩니다.';
+        if (NativeBridge.available) {
+          NativeBridge.call('notifyTest', '기프티콘 알리미', msg);
+          showToast(msg, 'success');
+          return;
+        }
+        try {
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            new Notification('기프티콘 알리미', { body: msg });
+          }
+        } catch (e) {
+          // fallback to in-app toast
+        }
+        showToast(msg, 'success');
+      }
+
+      // =====================================================================
+      // Native Android Integration (OS 알림 예약 · 갤러리 스캔 · SMS 스캔/실시간 수신)
+      // =====================================================================
+      function computeNativeAlarmTriggerAt(dateISO) {
+        const d = parseISODate(dateISO);
+        if (!d) return 0;
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0, 0, 0).getTime();
+      }
+
+      function buildNativeAlarmsPayload() {
+        const now = Date.now();
+        const todayISO = formatDateISO(startOfToday());
+        const alarms = [];
+        state.coupons.forEach((c) => {
+          if (c.status === 'used') return;
+          if (diffDaysFromToday(c.expiryDate) < 0) return;
+          const exp = parseISODate(c.expiryDate);
+          if (!exp) return;
+          const daysList = Array.isArray(c.alertDays) ? c.alertDays : DEFAULT_ALERTS;
+          daysList.forEach((offset) => {
+            const dateISO = addDaysISO(exp, -offset);
+            if (dateISO < todayISO) return;
+            let triggerAt = computeNativeAlarmTriggerAt(dateISO);
+            if (!triggerAt) return;
+            if (triggerAt <= now) triggerAt = now + 5000;
+            const dday = diffDaysFromToday(c.expiryDate);
+            const label = offset === 0 ? '당일' : `${offset}일 전`;
+            alarms.push({
+              id: `${c.id}#${offset}@${dateISO}`,
+              couponId: c.id,
+              offset: offset,
+              dateISO: dateISO,
+              triggerAt: triggerAt,
+              label: label,
+              brand: c.brand,
+              title: c.title,
+              expiryDate: c.expiryDate,
+              code: c.code || '',
+              titleText: `🎁 ${c.brand} ${offset === 0 ? '오늘 만료!' : label + ' 만료 예정'}`,
+              bodyText: `${c.title} · 유효기간 ${c.expiryDate}${offset === 0 ? ' (오늘까지)' : ` (D-${dday})`}`
+            });
+          });
+        });
+        return alarms;
+      }
+
+      function syncNativeWidgetCoupons() {
+        if (!NativeBridge.available) return;
+        try {
+          const payload = state.coupons.map((c) => ({
+            id: c.id,
+            brand: c.brand,
+            title: c.title,
+            expiryDate: c.expiryDate,
+            status: c.status
+          }));
+          NativeBridge.call('syncWidgetCoupons', JSON.stringify(payload));
+        } catch (e) {}
+      }
+
+      function syncNativeAlarms() {
+        syncNativeWidgetCoupons();
+        if (!NativeBridge.available) return 0;
+        try {
+          const payload = buildNativeAlarmsPayload();
+          const res = NativeBridge.call('syncAlarms', JSON.stringify(payload));
+          return res ? (parseInt(res, 10) || 0) : 0;
+        } catch (e) {
+          return 0;
+        }
+      }
+
+      function refreshNativeStatus() {
+        if (!NativeBridge.available) {
+          state.nativeStatus = null;
+          renderNativeTools();
+          renderAlertsView();
+          return;
+        }
+        const st = NativeBridge.json('getDeviceStatus');
+        state.nativeStatus = st || null;
+        renderNativeTools();
+        renderAlertsView();
+        if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+      }
+
+      function renderNativeTools() {
+        const badge = document.getElementById('nativeBadge');
+        const hint = document.getElementById('nativeToolsHint');
+        const resetBtn = document.getElementById('btnResetScanHistory');
+        if (!badge || !hint) return;
+        if (NativeBridge.available) {
+          badge.textContent = 'OS 연동됨';
+          badge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 whitespace-nowrap';
+          let extra = '';
+          const st = state.nativeStatus;
+          if (st) {
+            if (st.sms !== 'granted') extra = ' 문자 자동 감지는 문자 권한 허용 후 동작합니다.';
+            else if (st.smsReceive !== 'granted') extra = ' 실시간 문자 감지는 문자 수신 권한 허용 후 동작합니다.';
+          }
+          hint.textContent = '최근 30일 사진(최대 40장)과 최근 60일 문자에서 기프티콘을 찾아 등록합니다. 새 기프티콘 문자가 오면 바로 감지합니다.' + extra;
+          if (resetBtn) resetBtn.classList.remove('hidden');
+        } else {
+          badge.textContent = '앱 전용';
+          badge.className = 'text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 whitespace-nowrap';
+          hint.textContent = '안드로이드 앱에서 갤러리·문자 스캔과 백그라운드 OS 알림을 사용할 수 있습니다. (브라우저에서는 이미지 업로드·문자 붙여넣기 이용)';
+          if (resetBtn) resetBtn.classList.add('hidden');
+        }
+      }
+
+      function showScanProgress(text, percent) {
+        const card = document.getElementById('scanProgressCard');
+        if (!card) return;
+        card.classList.remove('hidden');
+        document.getElementById('scanProgressText').textContent = text;
+        document.getElementById('scanProgressBar').style.width = `${Math.max(0, Math.min(100, percent))}%`;
+      }
+
+      function hideScanProgress() {
+        const card = document.getElementById('scanProgressCard');
+        if (card) card.classList.add('hidden');
+      }
+
+      // --- Gallery Scan (MediaStore → WebView → Tesseract OCR) ---
+      let ocrWorkerPromise = null;
+
+      async function recognizeTextWithWorker(dataUrl) {
+        if (typeof Tesseract === 'undefined') throw new Error('OCR unavailable');
+        if (!ocrWorkerPromise) {
+          ocrWorkerPromise = Tesseract.createWorker('kor+eng').catch((err) => {
+            ocrWorkerPromise = null;
+            throw err;
+          });
+        }
+        let worker = null;
+        try {
+          worker = await ocrWorkerPromise;
+          const res = await worker.recognize(dataUrl);
+          return (res && res.data && res.data.text) ? res.data.text.trim() : '';
+        } catch (err) {
+          ocrWorkerPromise = null;
+          throw err;
+        }
+      }
+
+      async function recognizeTextFallback(dataUrl) {
+        if (typeof Tesseract === 'undefined') throw new Error('OCR unavailable');
+        const res = await Tesseract.recognize(dataUrl, 'kor+eng');
+        return (res && res.data && res.data.text) ? res.data.text.trim() : '';
+      }
+
+      function makeThumbnailDataUrl(dataUrl, maxDim, quality) {
+        return new Promise((resolve) => {
+          try {
+            const img = new Image();
+            img.onload = () => {
+              try {
+                const max = Math.max(img.width, img.height);
+                const scale = max > maxDim ? maxDim / max : 1;
+                const w = Math.max(1, Math.round(img.width * scale));
+                const h = Math.max(1, Math.round(img.height * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                resolve(canvas.toDataURL('image/jpeg', quality));
+              } catch (e) { resolve(null); }
+            };
+            img.onerror = () => resolve(null);
+            img.src = dataUrl;
+          } catch (e) { resolve(null); }
+        });
+      }
+
+      function estimateStorageChars() {
+        try { return JSON.stringify(state.coupons).length; } catch (e) { return 0; }
+      }
+
+      async function analyzeGalleryCandidate(item) {
+        const originId = 'gallery:' + item.id;
+        if (state.coupons.some((c) => c.originId === originId)) return 'duplicate';
+        if (!item.dataUrl || typeof item.dataUrl !== 'string') return 'failed';
+        let text = '';
+        try {
+          text = await recognizeTextWithWorker(item.dataUrl);
+        } catch (e) {
+          try { text = await recognizeTextFallback(item.dataUrl); } catch (e2) { return 'failed'; }
+        }
+        if (!text) return 'no-text';
+        const parsed = parseCouponText(text);
+        const hasKeyword = /기프티콘|쿠폰|교환권|상품권|금액권|바코드|유효기간|유효기한|사용기한|교환처/.test(text);
+        const matched = Boolean(parsed.expiryDate) && (hasKeyword || Boolean(parsed.code) || (Boolean(parsed.brand) && Boolean(parsed.title)));
+        if (!matched) return 'not-gifticon';
+        if (diffDaysFromToday(parsed.expiryDate) < 0) return 'expired';
+
+        let thumb = null;
+        if (estimateStorageChars() < 3200000) {
+          thumb = await makeThumbnailDataUrl(item.dataUrl, 360, 0.5);
+        }
+        const brand = parsed.brand || '기프티콘';
+        const title = parsed.title || (parsed.brand ? `${parsed.brand} 기프티콘` : '기프티콘');
+        const newCoupon = {
+          id: `gl-${item.id}-${Date.now().toString(36)}`,
+          brand: brand,
+          title: title,
+          expiryDate: parsed.expiryDate,
+          code: parsed.code || '',
+          source: '선물(기프티콘)',
+          memo: `갤러리 사진 자동 등록 (${item.name || '이미지'})`,
+          status: 'active',
+          usedAt: null,
+          alertDays: DEFAULT_ALERTS.slice(),
+          imageDataUrl: thumb,
+          createdAt: item.dateAdded || Date.now(),
+          originId: originId
+        };
+        state.coupons.unshift(newCoupon);
+        return 'added';
+      }
+
+      window.onNativeGalleryScanStart = function (jsonStr) {
+        let info = {};
+        try { info = JSON.parse(jsonStr); } catch (e) {}
+        const total = info.total || 0;
+        state.nativeScan = { type: 'gallery', active: total > 0, cancelled: false, total: total, processed: 0, added: 0, skipped: 0, failed: 0 };
+        if (total === 0) {
+          hideScanProgress();
+          showToast('새로 스캔할 갤러리 사진이 없습니다. (최근 30일 · 최대 40장)', 'info');
+          return;
+        }
+        showScanProgress(`🖼️ 갤러리 사진 분석 준비 중... (0/${total})`, 2);
+        if (NativeBridge.available) NativeBridge.call('nextGalleryImage');
+      };
+
+      window.onNativeGalleryImage = async function (jsonStr) {
+        const scan = state.nativeScan;
+        if (!scan || scan.type !== 'gallery' || scan.cancelled) return;
+        let item = null;
+        try { item = JSON.parse(jsonStr); } catch (e) { item = null; }
+        if (item) {
+          scan.processed = item.index || (scan.processed + 1);
+          showScanProgress(
+            `🖼️ 갤러리 사진 분석 중 (${Math.min(scan.processed, scan.total)}/${scan.total}) · 등록 ${scan.added}건`,
+            Math.round((scan.processed / Math.max(1, scan.total)) * 100)
+          );
+          try {
+            const result = await analyzeGalleryCandidate(item);
+            if (result === 'added') {
+              scan.added++;
+              saveCoupons();
+              renderAll();
+            } else if (result === 'failed' || result === 'no-text') {
+              scan.failed++;
+            } else {
+              scan.skipped++;
+            }
+          } catch (e) {
+            scan.failed++;
+          }
+        }
+        if (!scan.cancelled && NativeBridge.available) NativeBridge.call('nextGalleryImage');
+      };
+
+      window.onNativeGalleryDone = function (jsonStr) {
+        const scan = state.nativeScan;
+        if (!scan || scan.type !== 'gallery' || scan.cancelled) return;
+        scan.active = false;
+        hideScanProgress();
+        const extra = [];
+        if (scan.failed > 0) extra.push(`판독 실패 ${scan.failed}장`);
+        if (scan.skipped > 0) extra.push(`제외 ${scan.skipped}장`);
+        showToast(
+          `갤러리 ${scan.total}장 확인 · 기프티콘 ${scan.added}건 자동 등록${extra.length ? ' (' + extra.join(', ') + ')' : ''}`,
+          scan.added > 0 ? 'success' : 'info'
+        );
+        syncNativeAlarms();
+        refreshNativeStatus();
+        renderAll();
+      };
+
+      // --- SMS Scan & Live SMS ---
+      function addCouponFromSmsItem(it) {
+        const sid = String(it.id);
+        const originId = 'sms:' + sid;
+        if (state.coupons.some((c) => c.originId === originId || c.id === `sms-${sid}`)) return 'duplicate';
+        const parsedBody = parseCouponText(it.body || '');
+        const expiryDate = it.expiryDate || parsedBody.expiryDate || '';
+        if (!expiryDate) return 'review';
+        if (diffDaysFromToday(expiryDate) < 0) return 'expired';
+        const brand = it.brand || parsedBody.brand || '기프티콘';
+        const title = it.title || parsedBody.title || `${brand} 기프티콘`;
+        const code = it.code || parsedBody.code || '';
+        const newCoupon = {
+          id: `sms-${sid}`,
+          brand: brand,
+          title: title,
+          expiryDate: expiryDate,
+          code: code,
+          source: '이벤트 당첨(문자)',
+          memo: `문자 자동 등록${it.address ? ' · ' + it.address : ''}`,
+          status: 'active',
+          usedAt: null,
+          alertDays: DEFAULT_ALERTS.slice(),
+          imageDataUrl: null,
+          createdAt: it.date || Date.now(),
+          originId: originId
+        };
+        state.coupons.unshift(newCoupon);
+        return 'added';
+      }
+
+      function openAddModalWithSmsText(body) {
+        openAddModal();
+        setAddTab('sms');
+        document.getElementById('smsInput').value = body || '';
+        const parsed = parseCouponText(body || '');
+        applyParsedFields(parsed, '이벤트 당첨(문자)');
+      }
+
+      function mergeSmsItems(items) {
+        let added = 0;
+        let expired = 0;
+        let duplicate = 0;
+        const review = [];
+        (items || []).forEach((it) => {
+          const res = addCouponFromSmsItem(it);
+          if (res === 'added') added++;
+          else if (res === 'expired') expired++;
+          else if (res === 'duplicate') duplicate++;
+          else if (res === 'review') review.push(it);
+        });
+        if (added > 0) {
+          saveCoupons();
+          renderAll();
+        }
+        return { added: added, expired: expired, duplicate: duplicate, review: review };
+      }
+
+      function notifySmsReview(reviewList) {
+        if (!reviewList || reviewList.length === 0) return;
+        const first = reviewList[0];
+        const body = first.body || '';
+        showToast(`유효기간을 찾지 못한 문자가 ${reviewList.length}건 있어요. 직접 확인해 주세요.`, 'info', {
+          label: '확인',
+          onClick: () => openAddModalWithSmsText(body)
+        });
+      }
+
+      window.onNativeSmsScanResult = function (jsonStr) {
+        let payload = {};
+        try { payload = JSON.parse(jsonStr); } catch (e) {}
+        const messages = Array.isArray(payload.messages) ? payload.messages : [];
+        if (messages.length === 0) {
+          hideScanProgress();
+          showToast(`최근 60일 문자 ${payload.scanned || 0}건 확인 · 새로 찾은 기프티콘 문자가 없습니다.`, 'info');
+          refreshNativeStatus();
+          return;
+        }
+        showScanProgress(`💬 문자 ${messages.length}건 분석 중...`, 30);
+        const merged = mergeSmsItems(messages);
+        showScanProgress(`💬 문자 ${messages.length}건 분석 완료`, 100);
+        hideScanProgress();
+        syncNativeAlarms();
+        refreshNativeStatus();
+        const parts = [`최근 문자 ${payload.scanned || 0}건 중 기프티콘 ${merged.added}건 등록`];
+        if (merged.review.length > 0) parts.push(`확인 필요 ${merged.review.length}건`);
+        if (merged.expired > 0) parts.push(`이미 만료 ${merged.expired}건 제외`);
+        showToast(parts.join(' · '), merged.added > 0 ? 'success' : 'info');
+        notifySmsReview(merged.review);
+      };
+
+      window.onNativeIncomingSms = function (jsonStr) {
+        let items = [];
+        try { items = JSON.parse(jsonStr); } catch (e) { items = []; }
+        if (!Array.isArray(items) || items.length === 0) return;
+        const ids = items.map((it) => String(it.id));
+        const merged = mergeSmsItems(items);
+        if (NativeBridge.available) NativeBridge.call('ackPendingSms', JSON.stringify(ids));
+        if (merged.added > 0) {
+          const first = items[0] || {};
+          const p = parseCouponText(first.body || '');
+          const brand = first.brand || p.brand || '기프티콘';
+          const title = first.title || p.title || '';
+          showToast(`새 기프티콘 문자 자동 등록: ${brand} ${title}`.trim(), 'success');
+          syncNativeAlarms();
+        }
+        notifySmsReview(merged.review);
+        refreshNativeStatus();
+      };
+
+      function flushPendingSmsFromNative() {
+        if (!NativeBridge.available) return;
+        const pending = NativeBridge.json('getPendingSms');
+        if (Array.isArray(pending) && pending.length > 0) {
+          const ids = pending.map((it) => String(it.id));
+          const merged = mergeSmsItems(pending);
+          NativeBridge.call('ackPendingSms', JSON.stringify(ids));
+          if (merged.added > 0) {
+            showToast(`문자에서 기프티콘 ${merged.added}건을 자동 등록했습니다.`, 'success');
+            syncNativeAlarms();
+          }
+          notifySmsReview(merged.review);
+        }
+        renderAll();
+      }
+
+      window.onNativeOpenCoupon = function (couponId) {
+        if (!couponId) return;
+        let found = state.coupons.find((c) => c.id === couponId);
+        if (!found && NativeBridge.available) {
+          flushPendingSmsFromNative();
+          found = state.coupons.find((c) => c.id === couponId);
+        }
+        if (found) {
+          state.view = 'list';
+          renderAll();
+          openDetailModal(couponId);
+        }
+      };
+
+      // 4×1 위젯의 "+" 등록·열기 버튼: 쿠폰함 목록으로 이동해 등록 모달을 연다.
+      window.onNativeOpenAdd = function () {
+        try {
+          state.view = 'list';
+          renderAll();
+          openAddModal();
+        } catch (e) {}
+      };
+
+      window.onNativePermissionResult = function (jsonStr) {
+        let info = {};
+        try { info = JSON.parse(jsonStr); } catch (e) {}
+        refreshNativeStatus();
+        if (info.granted) return;
+        if (info.type === 'gallery') {
+          showToast('사진 접근 권한이 거부되었어요. 설정에서 권한을 허용해 주세요.', 'info', {
+            label: '설정 열기',
+            onClick: () => NativeBridge.call('openAppSettings')
+          });
+        } else if (info.type === 'sms') {
+          showToast('문자 권한이 거부되었어요. 앱 정보 > 권한에서 허용(필요 시 "제한된 설정" 허용) 후 다시 시도해 주세요.', 'info', {
+            label: '설정 열기',
+            onClick: () => NativeBridge.call('openAppSettings')
+          });
+        } else if (info.type === 'notifications') {
+          showToast('알림 권한이 거부되었어요. OS 알림을 받으려면 설정에서 허용해 주세요.', 'info', {
+            label: '설정 열기',
+            onClick: () => NativeBridge.call('openAppSettings')
+          });
+        }
+      };
+
+      window.onNativeScanError = function (jsonStr) {
+        hideScanProgress();
+        state.nativeScan.active = false;
+        let info = {};
+        try { info = JSON.parse(jsonStr); } catch (e) {}
+        showToast(`스캔 중 오류가 발생했어요${info.message ? ': ' + info.message : ''}`, 'info');
+      };
+
+      // --- Android 하드웨어 뒤로가기 (MainActivity가 호출) ---
+      // 열린 모달/바텀시트를 먼저 닫고, 목록 화면이 아니면 목록으로 돌아간다.
+      // 메인 화면이면 'exit'를 돌려주어 네이티브 "앱을 종료할까요?" 확인 팝업을 띄우게 한다.
+      window.handleNativeBack = function () {
+        try {
+          const addEl = document.getElementById('addModal');
+          if (addEl && !addEl.classList.contains('hidden')) {
+            closeAddModal();
+            return 'handled';
+          }
+          const detailEl = document.getElementById('detailModal');
+          if (detailEl && !detailEl.classList.contains('hidden')) {
+            closeDetailModal();
+            return 'handled';
+          }
+          if (state.view !== 'list') {
+            state.view = 'list';
+            renderAll();
+            window.scrollTo({ top: 0, behavior: 'auto' });
+            return 'handled';
+          }
+        } catch (e) { /* fall through to native exit dialog */ }
+        return 'exit';
+      };
+
+      window.onNativeAppReady = function () {
+        syncNativeTheme(currentTheme());
+        syncNativeAlarms();
+        refreshNativeStatus();
+        flushPendingSmsFromNative();
+      };
+
+      window.onNativeOnResume = function () {
+        syncNativeTheme(currentTheme());
+        syncNativeAlarms();
+        refreshNativeStatus();
+        flushPendingSmsFromNative();
+      };
+
+      // --- Event Bindings ---
+      function bindEvents() {
+        document.getElementById('btnLogoHome').addEventListener('click', () => {
+          state.view = 'list';
+          renderAll();
+        });
+
+        // Light / Dark theme toggle
+        const themeBtn = document.getElementById('btnToggleTheme');
+        if (themeBtn) themeBtn.addEventListener('click', toggleTheme);
+
+        // Fullscreen Toggle
+        function updateFullscreenIcon() {
+          const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          const btn = document.getElementById('btnToggleFullscreen');
+          if (!btn) return;
+          btn.setAttribute('aria-label', isFs ? '전체화면 종료' : '전체화면 전환');
+          btn.setAttribute('title', isFs ? '전체화면 종료' : '전체화면');
+          btn.innerHTML = `<i id="fullscreenIcon" data-lucide="${isFs ? 'minimize-2' : 'maximize-2'}" class="w-4 h-4"></i>`;
+          if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+        }
+
+        document.getElementById('btnToggleFullscreen').addEventListener('click', () => {
+          const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          try {
+            if (isFs) {
+              const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+              if (exitFn) {
+                Promise.resolve(exitFn.call(document)).catch(() => {
+                  showToast('전체화면 종료에 실패했습니다.', 'info');
+                });
+              }
+            } else {
+              const el = document.documentElement;
+              const reqFn = el.requestFullscreen || el.webkitRequestFullscreen;
+              if (reqFn) {
+                Promise.resolve(reqFn.call(el)).catch(() => {
+                  showToast('현재 화면에서는 브라우저의 전체화면(또는 홈 화면에 추가)을 이용해 주세요.', 'info');
+                });
+              } else {
+                showToast('이 브라우저에서는 "홈 화면에 추가"로 전체화면처럼 사용할 수 있습니다.', 'info');
+              }
+            }
+          } catch (e) {
+            showToast('현재 화면에서는 브라우저의 전체화면(또는 홈 화면에 추가)을 이용해 주세요.', 'info');
+          }
+        });
+        document.addEventListener('fullscreenchange', updateFullscreenIcon);
+        document.addEventListener('webkitfullscreenchange', updateFullscreenIcon);
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.view = btn.dataset.view;
+            renderAll();
+            syncNativeWidgetCoupons();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+        });
+        document.getElementById('btnGoAlertsFromBanner').addEventListener('click', () => {
+          state.view = 'alerts';
+          renderAll();
+        });
+
+        document.getElementById('btnOpenAdd').addEventListener('click', () => openAddModal());
+        document.getElementById('btnEmptyAdd').addEventListener('click', () => openAddModal());
+        document.getElementById('btnAddOnSelectedDate').addEventListener('click', () => openAddModal(state.selectedDate));
+        document.getElementById('btnCloseAddModal').addEventListener('click', closeAddModal);
+        document.getElementById('btnCancelAdd').addEventListener('click', closeAddModal);
+        document.getElementById('addModal').addEventListener('click', (e) => {
+          if (e.target.id === 'addModal') closeAddModal();
+        });
+
+        document.querySelectorAll('.add-tab-btn').forEach((btn) => {
+          btn.addEventListener('click', () => setAddTab(btn.dataset.addTab));
+        });
+
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('imageFileInput');
+        dropZone.addEventListener('click', (e) => {
+          if (e.target.closest('#btnRemoveImage')) return;
+          fileInput.click();
+        });
+        fileInput.addEventListener('change', (e) => {
+          if (e.target.files && e.target.files[0]) {
+            handleImageFile(e.target.files[0]);
+          }
+          fileInput.value = '';
+        });
+        dropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dropZone.classList.add('border-indigo-500', 'bg-indigo-50/60');
+        });
+        dropZone.addEventListener('dragleave', () => {
+          dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/60');
+        });
+        dropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/60');
+          if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+            handleImageFile(e.dataTransfer.files[0]);
+          }
+        });
+        document.getElementById('btnChangeImage').addEventListener('click', (e) => {
+          e.stopPropagation();
+          fileInput.click();
+        });
+        document.getElementById('btnRemoveImage').addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.pendingImageDataUrl = null;
+          document.getElementById('imagePreviewWrap').classList.add('hidden');
+          document.getElementById('dropZonePrompt').classList.remove('hidden');
+          document.getElementById('ocrProgressWrap').classList.add('hidden');
+          document.getElementById('ocrRawDetails').classList.add('hidden');
+          document.getElementById('ocrBadge').textContent = '';
+        });
+        document.getElementById('btnGenerateSampleImg').addEventListener('click', () => {
+          const sampleUrl = generateSampleGifticonImage();
+          handleImageDataUrl(sampleUrl);
+        });
+
+        document.getElementById('btnFillSampleSms').addEventListener('click', () => {
+          const sampleExp = addDaysISO(startOfToday(), 10).replace(/-/g, '.');
+          document.getElementById('smsInput').value =
+            `[Web발신] 이벤트 당첨을 축하드립니다!\n상품명: 투썸플레이스 스트로베리 초콜릿 생크림 피스\n쿠폰번호: 9384-2019-4821\n유효기간: ${sampleExp}까지`;
+        });
+        document.getElementById('btnParseSms').addEventListener('click', () => {
+          const raw = document.getElementById('smsInput').value.trim();
+          if (!raw) {
+            showToast('문자 내용을 먼저 붙여넣어 주세요.', 'info');
+            return;
+          }
+          const parsed = parseCouponText(raw);
+          applyParsedFields(parsed, '이벤트 당첨(문자)');
+          showToast(
+            parsed.expiryDate
+              ? '문자에서 유효기간과 상품 정보를 추출했습니다!'
+              : '일부 정보를 추출했습니다. 유효기간을 확인해 주세요.',
+            'success'
+          );
+        });
+
+        document.getElementById('couponForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const brand = document.getElementById('fieldBrand').value.trim();
+          const title = document.getElementById('fieldTitle').value.trim();
+          const expiryDate = document.getElementById('fieldExpiry').value;
+          const code = document.getElementById('fieldCode').value.trim();
+          const source = document.getElementById('fieldSource').value;
+          const memo = document.getElementById('fieldMemo').value.trim();
+
+          if (!brand || !title || !expiryDate) {
+            showToast('브랜드, 상품명, 유효기간을 모두 입력해 주세요.', 'info');
+            return;
+          }
+
+          const alertDays = Array.from(document.querySelectorAll('input[name="alertDays"]:checked')).map((el) =>
+            Number(el.value)
+          );
+
+          const newCoupon = {
+            id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            brand,
+            title,
+            expiryDate,
+            code,
+            source,
+            memo,
+            status: 'active',
+            usedAt: null,
+            alertDays,
+            imageDataUrl: state.pendingImageDataUrl,
+            createdAt: Date.now()
+          };
+
+          state.coupons.unshift(newCoupon);
+          saveCoupons();
+
+          const d = parseISODate(expiryDate);
+          if (d) {
+            state.calYear = d.getFullYear();
+            state.calMonth = d.getMonth();
+            state.selectedDate = expiryDate;
+          }
+
+          closeAddModal();
+          renderAll();
+          showToast(`"${brand}" 캘린더 및 알림 저장 완료!`, 'success');
+        });
+
+        document.querySelectorAll('.filter-chip').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.filter = btn.dataset.filter;
+            renderListView();
+            if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+          });
+        });
+        document.getElementById('searchInput').addEventListener('input', (e) => {
+          state.search = e.target.value;
+          renderListView();
+          if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+        });
+        document.getElementById('sortSelect').addEventListener('change', (e) => {
+          state.sort = e.target.value;
+          renderListView();
+          if (window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+        });
+
+        document.getElementById('btnCalPrev').addEventListener('click', () => {
+          state.calMonth -= 1;
+          if (state.calMonth < 0) {
+            state.calMonth = 11;
+            state.calYear -= 1;
+          }
+          renderCalendarView();
+        });
+        document.getElementById('btnCalNext').addEventListener('click', () => {
+          state.calMonth += 1;
+          if (state.calMonth > 11) {
+            state.calMonth = 0;
+            state.calYear += 1;
+          }
+          renderCalendarView();
+        });
+        document.getElementById('btnCalToday').addEventListener('click', () => {
+          const today = startOfToday();
+          state.calYear = today.getFullYear();
+          state.calMonth = today.getMonth();
+          state.selectedDate = formatDateISO(today);
+          renderCalendarView();
+        });
+        document.getElementById('calendarDays').addEventListener('click', (e) => {
+          const cell = e.target.closest('[data-cal-date]');
+          if (!cell) return;
+          const iso = cell.dataset.calDate;
+          state.selectedDate = iso;
+          const d = parseISODate(iso);
+          if (d && (d.getMonth() !== state.calMonth || d.getFullYear() !== state.calYear)) {
+            state.calYear = d.getFullYear();
+            state.calMonth = d.getMonth();
+          }
+          renderCalendarView();
+        });
+        document.getElementById('btnExportAllIcs').addEventListener('click', () => {
+          const active = state.coupons.filter((c) => c.status !== 'used');
+          if (active.length === 0) {
+            showToast('내보낼 미사용 쿠폰이 없습니다.', 'info');
+            return;
+          }
+          const ics = buildIcsContent(active);
+          downloadFile(ics, 'gifticon-calendar.ics', 'text/calendar;charset=utf-8');
+          showToast(`미사용 쿠폰 ${active.length}건(.ics) 저장 완료`, 'success');
+        });
+
+        document.getElementById('btnBrowserNotify').addEventListener('click', requestBrowserNotification);
+        document.getElementById('btnTestNotify').addEventListener('click', triggerTestNotification);
+
+        document.getElementById('btnGalleryScan').addEventListener('click', () => {
+          if (!NativeBridge.available) {
+            showToast('갤러리 스캔은 기프티콘 알리미 안드로이드 앱에서 사용할 수 있어요.', 'info');
+            return;
+          }
+          if (state.nativeScan.active) {
+            showToast('이미 스캔이 진행 중입니다.', 'info');
+            return;
+          }
+          const res = NativeBridge.call('scanGallery');
+          if (res === 'permission_requested') {
+            showToast('사진 접근 권한을 허용하면 자동으로 갤러리 스캔을 시작합니다.', 'info');
+          }
+        });
+
+        document.getElementById('btnSmsScan').addEventListener('click', () => {
+          if (!NativeBridge.available) {
+            showToast('문자 스캔은 기프티콘 알리미 안드로이드 앱에서 사용할 수 있어요.', 'info');
+            return;
+          }
+          if (state.nativeScan.active) {
+            showToast('이미 스캔이 진행 중입니다.', 'info');
+            return;
+          }
+          const res = NativeBridge.call('scanSms');
+          if (res === 'permission_requested') {
+            showToast('문자 권한을 허용하면 최근 60일 문자에서 기프티콘을 찾기 시작합니다.', 'info');
+          }
+        });
+
+        document.getElementById('btnCancelScan').addEventListener('click', () => {
+          state.nativeScan.cancelled = true;
+          state.nativeScan.active = false;
+          hideScanProgress();
+          if (NativeBridge.available) NativeBridge.call('cancelGalleryScan');
+          showToast('스캔을 중지했어요.', 'info');
+        });
+
+        document.getElementById('btnNativeNotifyPerm').addEventListener('click', () => {
+          if (!NativeBridge.available) return;
+          const res = NativeBridge.call('requestNotificationPermission');
+          if (res === 'granted') showToast('OS 알림 권한이 이미 허용되어 있어요.', 'success');
+          refreshNativeStatus();
+        });
+
+        document.getElementById('btnExactAlarm').addEventListener('click', () => {
+          if (!NativeBridge.available) return;
+          NativeBridge.call('openExactAlarmSettings');
+        });
+
+        document.getElementById('btnResetScanHistory').addEventListener('click', () => {
+          if (!NativeBridge.available) return;
+          NativeBridge.call('resetScanHistory');
+          showToast('갤러리·문자 스캔 기록을 초기화했어요. 다음 스캔 때 다시 찾습니다.', 'info');
+        });
+
+        document.getElementById('btnCloseDetailModal').addEventListener('click', closeDetailModal);
+        document.getElementById('detailModal').addEventListener('click', (e) => {
+          if (e.target.id === 'detailModal') closeDetailModal();
+        });
+
+        document.body.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-action]');
+          if (!btn) return;
+          const action = btn.dataset.action;
+          const id = btn.dataset.id;
+
+          if (action === 'detail' && id) {
+            openDetailModal(id);
+          } else if (action === 'toggle-used' && id) {
+            toggleCouponUsed(id);
+          } else if (action === 'delete' && id) {
+            deleteCoupon(id);
+          } else if (action === 'copy') {
+            copyText(btn.dataset.code);
+          } else if (action === 'export-single-ics' && id) {
+            const c = state.coupons.find((item) => item.id === id);
+            if (c) {
+              const ics = buildIcsContent([c]);
+              downloadFile(ics, `${c.brand}-${c.expiryDate}.ics`, 'text/calendar;charset=utf-8');
+              showToast('캘린더(.ics) 파일을 저장했습니다.', 'success');
+            }
+          }
+        });
+
+        document.getElementById('btnExportJson').addEventListener('click', () => {
+          downloadFile(JSON.stringify(state.coupons, null, 2), 'gifticon-backup.json', 'application/json');
+          showToast('JSON 파일로 백업했습니다.', 'success');
+        });
+        document.getElementById('inputImportJson').addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            try {
+              const parsed = JSON.parse(ev.target.result);
+              if (!Array.isArray(parsed)) throw new Error('Invalid format');
+              state.coupons = parsed;
+              saveCoupons();
+              renderAll();
+              showToast(`쿠폰 ${parsed.length}건을 복원했습니다.`, 'success');
+            } catch (err) {
+              showToast('올바른 백업 JSON 파일이 아닙니다.', 'info');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        });
+        document.getElementById('btnResetSample').addEventListener('click', () => {
+          state.coupons = createSampleCoupons();
+          saveCoupons();
+          renderAll();
+          showToast('샘플 데이터를 다시 불러왔습니다.', 'info');
+        });
+      }
+
+      // --- Mobile Back Button (popstate) Handler ---
+      function setupBackButtonHandler() {
+        let lastBackPressAt = 0;
+        let isExiting = false;
+
+        function pushGuardState() {
+          try {
+            history.pushState({ appGuard: true }, '');
+          } catch (e) {
+            // ignore in restricted environments
+          }
+        }
+
+        try {
+          history.replaceState({ appRoot: true }, '');
+          history.pushState({ appGuard: true }, '');
+        } catch (e) {
+          // ignore in restricted environments
+        }
+
+        window.addEventListener('popstate', () => {
+          if (isExiting) return;
+
+          const addOpen = !document.getElementById('addModal').classList.contains('hidden');
+          if (addOpen) {
+            closeAddModal();
+            pushGuardState();
+            return;
+          }
+
+          const detailOpen = !document.getElementById('detailModal').classList.contains('hidden');
+          if (detailOpen) {
+            closeDetailModal();
+            pushGuardState();
+            return;
+          }
+
+          if (state.view !== 'list') {
+            state.view = 'list';
+            renderAll();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            pushGuardState();
+            return;
+          }
+
+          const now = Date.now();
+          if (now - lastBackPressAt < 2000) {
+            isExiting = true;
+            try {
+              window.close();
+            } catch (e) {
+              // ignore if browser blocks window.close
+            }
+            try {
+              history.back();
+            } catch (e) {
+              // ignore
+            }
+          } else {
+            lastBackPressAt = now;
+            pushGuardState();
+            showToast('뒤로가기를 한 번 더 누르면 종료됩니다.', 'info');
+          }
+        });
+      }
+
+      // Init
+      state.coupons = loadCoupons();
+      initTheme();
+      bindEvents();
+      setupBackButtonHandler();
+      renderAll();
+      syncNativeAlarms();
+      refreshNativeStatus();
+    })();
+  </script>
+</body>
+</html>
